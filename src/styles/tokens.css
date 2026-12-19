@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens do Morary — preservados 100% da landing page original (`style.css`).
+ * As fontes Playfair Display e DM Sans são carregadas localmente via @fontsource
+ * (sem CDN externo), obedecendo à Content Security Policy (CSP) do Manifest V3
+ * e garantindo funcionamento offline instantâneo.
+ */
+:root {
+  --background: hsl(40, 33%, 98%);
+  --foreground: hsl(150, 10%, 20%);
+  --card: hsl(40, 30%, 96%);
+  --card-foreground: hsl(150, 10%, 20%);
+  --primary: hsl(145, 30%, 42%);
+  --primary-foreground: hsl(40, 33%, 98%);
+  --secondary: hsl(30, 30%, 92%);
+  --secondary-foreground: hsl(150, 10%, 25%);
+  --muted: hsl(40, 20%, 94%);
+  --muted-foreground: hsl(150, 5%, 45%);
+  --accent: hsl(20, 40%, 88%);
+  --accent-foreground: hsl(150, 10%, 20%);
+  --border: hsl(40, 20%, 89%);
+  --sage: hsl(145, 20%, 72%);
+  --sage-deep: hsl(145, 25%, 35%);
+  --peach: hsl(20, 60%, 85%);
+  --peach-deep: hsl(15, 45%, 62%);
+  --cream: hsl(40, 40%, 95%);
+  --warm-gray: hsl(30, 10%, 58%);
+
+  --font-display: 'Playfair Display', Georgia, serif;
+  --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --radius: 0.75rem;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    border-color: var(--border);
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-body);
+    background-color: var(--background);
+    color: var(--foreground);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    line-height: 1.2;
+  }
+
+  button {
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--sage-deep);
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-body {
+  font-family: var(--font-body);
+}
+
+/* Scrollbar discreta para o painel lateral */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: hsla(145, 20%, 60%, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: hsla(145, 20%, 50%, 0.55);
+}
+
+/* =========================================
+   Animações gentis do Morary
+   ========================================= */
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.94;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulseSoft {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 hsla(145, 30%, 42%, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 12px hsla(145, 30%, 42%, 0);
+  }
+}
+
+.animate-breathe {
+  animation: breathe 4.5s ease-in-out infinite;
+}
+
+.animate-float {
+  animation: float 6s ease-in-out infinite;
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.4s ease-out both;
+}
+
+.animate-pulse-soft {
+  animation: pulseSoft 2.8s ease-in-out infinite;
+}
+
+/* Acessibilidade: respeita preferência de movimento reduzido do sistema */
+@media (prefers-reduced-motion: reduce) {
+  .animate-breathe,
+  .animate-float,
+  .animate-fade-up,
+  .animate-pulse-soft {
+    animation: none !important;
+  }
+
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}

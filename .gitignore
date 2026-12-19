@@ -1,0 +1,13 @@
+# Dependências
+node_modules/
+
+# Arquivos gerados pelo WXT / build
+.output/
+.wxt/
+dist/
+*.zip
+
+# Sistema / IDE
+.DS_Store
+Thumbs.db
+*.log
