@@ -116,8 +116,12 @@ async function loadRealSoundBuffer(
   return seamless;
 }
 
-/** Cria buffer estéreo de ruído marrom verdadeiro (grave e aveludado) sem emendas. */
-function createSeamlessBrownBuffer(ctx: AudioContext, durationSeconds = 10): AudioBuffer {
+/** Cria buffer estéreo de ruído macio (brown ou warm) sem emendas para loop infinito. */
+function createSeamlessBrownBuffer(
+  ctx: AudioContext,
+  durationSeconds = 10,
+  warmMix = 0,
+): AudioBuffer {
   const sampleRate = ctx.sampleRate;
   const fadeSamples = Math.floor(sampleRate * 0.6);
   const loopLength = Math.floor(sampleRate * durationSeconds);
@@ -128,10 +132,19 @@ function createSeamlessBrownBuffer(ctx: AudioContext, durationSeconds = 10): Aud
   for (let ch = 0; ch < 2; ch++) {
     const raw = new Float32Array(totalLength);
     let lastOut = 0;
+    let b0 = 0;
+    let b1 = 0;
     for (let i = 0; i < totalLength; i++) {
       const white = Math.random() * 2 - 1;
       lastOut = (lastOut + 0.025 * white) / 1.025;
-      raw[i] = lastOut;
+      if (warmMix > 0) {
+        b0 = 0.996 * b0 + white * 0.03;
+        b1 = 0.98 * b1 + white * 0.04;
+        const pink = (b0 + b1) * 0.45;
+        raw[i] = lastOut * (1 - warmMix) + pink * warmMix;
+      } else {
+        raw[i] = lastOut;
+      }
     }
 
     const out = buffer.getChannelData(ch);
@@ -197,21 +210,94 @@ async function buildPresetGraph(
     src.start();
     stoppers.push(() => src.stop());
   } else if (preset === 'breeze') {
-    const buffer = await loadRealSoundBuffer(ctx, 'sounds/breeze.ogg', 0.15);
+    // Camada 1: gravação real dos passarinhos limpa (corta ruído grave/rumble e chiado agudo)
+    const buffer = await loadRealSoundBuffer(ctx, 'sounds/breeze.ogg', 0.22);
     if (token !== playbackToken || ctx.state === 'closed') return null;
 
-    const src = track(ctx.createBufferSource());
-    src.buffer = buffer;
-    src.loop = true;
+    const birdSrc = track(ctx.createBufferSource());
+    birdSrc.buffer = buffer;
+    birdSrc.loop = true;
 
-    const gain = track(ctx.createGain());
-    gain.gain.value = 1.0;
+    // Remove o ronco/ruído grave de microfone da gravação
+    const birdHp = track(ctx.createBiquadFilter());
+    birdHp.type = 'highpass';
+    birdHp.frequency.value = 320;
+    birdHp.Q.value = 0.6;
 
-    src.connect(gain);
-    gain.connect(destination);
+    // Realça suavemente a região onde o canto dos passarinhos fica mais claro e gostoso
+    const birdPresence = track(ctx.createBiquadFilter());
+    birdPresence.type = 'peaking';
+    birdPresence.frequency.value = 3200;
+    birdPresence.Q.value = 0.85;
+    birdPresence.gain.value = 3.5;
 
-    src.start();
-    stoppers.push(() => src.stop());
+    // Atenua chiado bem agudo acima de 6.5 kHz
+    const birdLp = track(ctx.createBiquadFilter());
+    birdLp.type = 'lowpass';
+    birdLp.frequency.value = 6500;
+    birdLp.Q.value = 0.5;
+
+    const birdGain = track(ctx.createGain());
+    birdGain.gain.value = 1.25;
+
+    birdSrc.connect(birdHp);
+    birdHp.connect(birdPresence);
+    birdPresence.connect(birdLp);
+    birdLp.connect(birdGain);
+    birdGain.connect(destination);
+
+    // Camada 2: vento suave e aconchegante passando devagar por baixo dos pássaros
+    const windSrc = track(ctx.createBufferSource());
+    windSrc.buffer = createSeamlessBrownBuffer(ctx, 12, 0.22);
+    windSrc.loop = true;
+
+    const windHp = track(ctx.createBiquadFilter());
+    windHp.type = 'highpass';
+    windHp.frequency.value = 85;
+
+    const windBp = track(ctx.createBiquadFilter());
+    windBp.type = 'bandpass';
+    windBp.frequency.value = 280;
+    windBp.Q.value = 0.65;
+
+    const windLp = track(ctx.createBiquadFilter());
+    windLp.type = 'lowpass';
+    windLp.frequency.value = 520;
+
+    // Rajadas bem lentas e orgânicas no filtro e no volume
+    const windGain = track(ctx.createGain());
+    windGain.gain.value = 0.28;
+
+    const lfoVol = track(ctx.createOscillator());
+    const lfoVolDepth = track(ctx.createGain());
+    lfoVol.frequency.value = 0.055;
+    lfoVolDepth.gain.value = 0.14;
+    lfoVol.connect(lfoVolDepth);
+    lfoVolDepth.connect(windGain.gain);
+
+    const lfoFreq = track(ctx.createOscillator());
+    const lfoFreqDepth = track(ctx.createGain());
+    lfoFreq.frequency.value = 0.037;
+    lfoFreqDepth.gain.value = 95;
+    lfoFreq.connect(lfoFreqDepth);
+    lfoFreqDepth.connect(windBp.frequency);
+
+    windSrc.connect(windHp);
+    windHp.connect(windBp);
+    windBp.connect(windLp);
+    windLp.connect(windGain);
+    windGain.connect(destination);
+
+    birdSrc.start();
+    windSrc.start();
+    lfoVol.start();
+    lfoFreq.start();
+    stoppers.push(() => {
+      birdSrc.stop();
+      windSrc.stop();
+      lfoVol.stop();
+      lfoFreq.stop();
+    });
   } else if (preset === 'brown') {
     // Ruído marrom estéreo verdadeiro: bem grave, macio e aveludado
     const src = track(ctx.createBufferSource());
