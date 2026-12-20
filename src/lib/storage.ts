@@ -1,28 +1,33 @@
+import { clearAllAudioBlobs, deleteAudioBlob } from './audioDb';
 import {
   DEFAULT_SETTINGS,
+  DEFAULT_SOUND_STATE,
   DEFAULT_STATE,
   MOOD_OPTIONS,
+  type JournalEntry,
   type MoodEntry,
   type MoodLevel,
   type MorarySettings,
   type MoraryState,
   type RuntimeMessage,
+  type SoundState,
 } from './types';
 
 /**
  * Camada de persistência Local-First usando `chrome.storage.local`.
  *
- * Por que `chrome.storage.local` e não `localStorage`?
  * - Service Workers do Manifest V3 NÃO têm acesso a `window.localStorage`.
  * - `chrome.storage.local` é compartilhado entre Background, Popup e Side Panel.
- * - Possui evento `onChanged`, permitindo manter todas as telas sincronizadas.
- * - Todos os dados ficam 100% no dispositivo do usuário (nenhum servidor externo).
+ * - O evento `onChanged` mantém todas as telas sincronizadas em tempo real.
+ * - Todos os dados ficam 100% no computador do usuário.
  */
 
 const STORAGE_KEYS = {
   settings: 'morary_settings',
   state: 'morary_state',
   moodEntries: 'morary_mood_entries',
+  soundState: 'morary_sound_state',
+  journalEntries: 'morary_journal_entries',
 } as const;
 
 export function formatDateKey(timestamp: number = Date.now()): string {
@@ -69,6 +74,19 @@ export async function saveMoraryState(patch: Partial<MoraryState>): Promise<Mora
   return next;
 }
 
+export async function getSoundState(): Promise<SoundState> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.soundState);
+  const stored = result[STORAGE_KEYS.soundState] as Partial<SoundState> | undefined;
+  return { ...DEFAULT_SOUND_STATE, ...(stored ?? {}) };
+}
+
+export async function saveSoundState(patch: Partial<SoundState>): Promise<SoundState> {
+  const current = await getSoundState();
+  const next: SoundState = { ...current, ...patch };
+  await chrome.storage.local.set({ [STORAGE_KEYS.soundState]: next });
+  return next;
+}
+
 export async function getMoodEntries(): Promise<MoodEntry[]> {
   const result = await chrome.storage.local.get(STORAGE_KEYS.moodEntries);
   const entries = result[STORAGE_KEYS.moodEntries] as MoodEntry[] | undefined;
@@ -92,27 +110,72 @@ export async function addMoodEntry(input: {
   };
 
   const entries = await getMoodEntries();
-  // Mantém os registros mais recentes primeiro (limite generoso de 500 registros).
   const nextEntries = [entry, ...entries].slice(0, 500);
   await chrome.storage.local.set({ [STORAGE_KEYS.moodEntries]: nextEntries });
   return entry;
 }
 
+export async function getJournalEntries(): Promise<JournalEntry[]> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.journalEntries);
+  const entries = result[STORAGE_KEYS.journalEntries] as JournalEntry[] | undefined;
+  return Array.isArray(entries) ? entries : [];
+}
+
+export async function addJournalEntry(input: {
+  prompt?: string;
+  text?: string;
+  audioId?: string;
+  audioDurationSec?: number;
+}): Promise<JournalEntry> {
+  const trimmedText = input.text?.trim();
+  const entry: JournalEntry = {
+    id: `j-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    timestamp: Date.now(),
+    ...(input.prompt ? { prompt: input.prompt } : {}),
+    ...(trimmedText ? { text: trimmedText } : {}),
+    ...(input.audioId ? { audioId: input.audioId } : {}),
+    ...(input.audioDurationSec !== undefined
+      ? { audioDurationSec: input.audioDurationSec }
+      : {}),
+  };
+
+  const entries = await getJournalEntries();
+  const nextEntries = [entry, ...entries].slice(0, 300);
+  await chrome.storage.local.set({ [STORAGE_KEYS.journalEntries]: nextEntries });
+  return entry;
+}
+
+export async function deleteJournalEntry(entry: JournalEntry): Promise<void> {
+  if (entry.audioId) {
+    try {
+      await deleteAudioBlob(entry.audioId);
+    } catch {
+      // Se o áudio já tiver sido removido, seguimos apagando o metadado.
+    }
+  }
+  const entries = await getJournalEntries();
+  const next = entries.filter((item) => item.id !== entry.id);
+  await chrome.storage.local.set({ [STORAGE_KEYS.journalEntries]: next });
+}
+
 export async function exportAllData(): Promise<string> {
-  const [settings, state, moodEntries] = await Promise.all([
+  const [settings, state, moodEntries, journalEntries] = await Promise.all([
     getSettings(),
     getMoraryState(),
     getMoodEntries(),
+    getJournalEntries(),
   ]);
 
   return JSON.stringify(
     {
       app: 'Morary — Bem-Estar Emocional',
       exportedAt: new Date().toISOString(),
-      version: '0.1.0',
+      version: '0.2.0',
+      note: 'Áudios gravados ficam guardados separadamente no IndexedDB deste navegador por privacidade e tamanho.',
       settings,
       state,
       moodEntries,
+      journalEntries,
     },
     null,
     2,
@@ -120,11 +183,14 @@ export async function exportAllData(): Promise<string> {
 }
 
 export async function clearAllData(): Promise<void> {
+  await clearAllAudioBlobs().catch(() => {});
   await chrome.storage.local.clear();
   await chrome.storage.local.set({
     [STORAGE_KEYS.settings]: DEFAULT_SETTINGS,
     [STORAGE_KEYS.state]: { ...DEFAULT_STATE, companionUpdatedAt: Date.now() },
+    [STORAGE_KEYS.soundState]: DEFAULT_SOUND_STATE,
     [STORAGE_KEYS.moodEntries]: [],
+    [STORAGE_KEYS.journalEntries]: [],
   });
 }
 
@@ -141,7 +207,6 @@ export interface WeeklyDayBar {
   dateKey: string;
   dayLabel: string;
   isToday: boolean;
-  /** Média visual de 0 a 100 para preencher a barra. */
   value: number;
   count: number;
   averageLevel: number | null;
@@ -198,38 +263,37 @@ export function buildWeeklyChart(entries: MoodEntry[]): WeeklyDayBar[] {
 }
 
 /**
- * Gera um insight leve, acolhedor e 100% local (sem IA externa nem tom clínico).
+ * Gera uma observação gentil e humana 100% local (sem IA externa nem tom clínico).
  */
 export function buildGentleInsight(entries: MoodEntry[]): string {
   const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const recent = entries.filter((e) => e.timestamp >= sevenDaysAgo);
 
   if (recent.length === 0) {
-    return 'Quando você registrar seu humor, os padrões suaves da semana aparecerão aqui — sem pressa.';
+    return 'Aos poucos, conforme você for anotando como se sente, sua semana vai aparecendo aqui.';
   }
 
   if (recent.length < 3) {
-    return 'Você começou a observar como se sente. Com mais alguns registros, o Morary mostra pequenos padrões da sua rotina.';
+    return 'Bom começo. Com mais alguns registros, dá para notar melhor os dias mais leves e os mais corridos.';
   }
 
   const tenseEntries = recent.filter((e) => e.level <= 2);
   if (tenseEntries.length >= 2) {
     const lateTense = tenseEntries.filter((e) => new Date(e.timestamp).getHours() >= 17);
     if (lateTense.length / tenseEntries.length >= 0.6) {
-      return 'Nos últimos dias, você sentiu mais tensão no fim da tarde ou à noite. Pausas curtas nesse período podem ajudar.';
+      return 'Parece que o fim da tarde e a noite têm pesado mais. Uma pausa curta nessa hora pode ajudar.';
     }
-    const avgTension = tenseEntries.length / recent.length;
-    if (avgTension >= 0.5) {
-      return 'A semana parece ter trazido alguns momentos mais pesados. Lembre-se de ir no seu ritmo — sempre existe o "depois".';
+    if (tenseEntries.length / recent.length >= 0.5) {
+      return 'A semana trouxe uns momentos mais pesados. Vá no seu tempo — não precisa dar conta de tudo agora.';
     }
   }
 
   const avg = recent.reduce((sum, e) => sum + e.level, 0) / recent.length;
   if (avg >= 3.8) {
-    return 'Sua semana tem mostrado bons momentos de equilíbrio. Continue honrando as pausas que te fazem bem.';
+    return 'Sua semana tem tido bons respiros. Vale continuar reservando esses pequenos momentos para você.';
   }
 
-  return `Você fez ${recent.length} registros nos últimos 7 dias. Observar como se sente já é um cuidado gentil consigo.`;
+  return `Foram ${recent.length} registros nos últimos 7 dias. Parar um pouco para se perceber já conta muito.`;
 }
 
 export { STORAGE_KEYS };

@@ -1,0 +1,18 @@
+Créditos dos áudios reais empacotados no Morary
+================================================
+
+Todos os arquivos abaixo são gravações de campo liberadas em Domínio Público
+(origem: PDSounds.org via Wikimedia Commons), livres para uso pessoal e comercial.
+
+1. rain.ogg
+   - Origem: File:Rain_(1).ogg (Wikimedia Commons / PDSounds)
+   - URL: https://commons.wikimedia.org/wiki/File:Rain_(1).ogg
+   - Licença: Public Domain
+
+2. breeze.ogg
+   - Origem: File:Gentle_breeze_and_birds_singing.ogg (Wikimedia Commons / PDSounds)
+   - URL: https://commons.wikimedia.org/wiki/File:Gentle_breeze_and_birds_singing.ogg
+   - Licença: Public Domain
+
+Os demais presets ("brown" — ruído marrom estéreo verdadeiro — e "harmonic" —
+acorde noturno quente) são sintetizados localmente via Web Audio API.

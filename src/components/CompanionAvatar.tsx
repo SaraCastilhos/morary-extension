@@ -15,10 +15,10 @@ const SIZE_CLASSES = {
 } as const;
 
 const GLOW_STYLES: Record<CompanionState, string> = {
-  neutral: 'hsla(145, 22%, 72%, 0.35)',
-  invite: 'hsla(145, 32%, 52%, 0.42)',
-  relaxed: 'hsla(20, 60%, 82%, 0.5)',
-  silent: 'hsla(40, 20%, 84%, 0.32)',
+  neutral: 'var(--glow-neutral)',
+  invite: 'var(--glow-invite)',
+  relaxed: 'var(--glow-relaxed)',
+  silent: 'var(--glow-silent)',
 };
 
 /**

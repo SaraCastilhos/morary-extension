@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Bell, Download, HeartHandshake, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  Bell,
+  Download,
+  HeartHandshake,
+  Monitor,
+  Moon,
+  ShieldCheck,
+  Sun,
+  Trash2,
+} from 'lucide-react';
 import {
   clearAllData,
   exportAllData,
@@ -7,8 +16,8 @@ import {
   saveSettings,
   sendRuntimeMessage,
 } from '@/lib/storage';
-import type { MorarySettings } from '@/lib/types';
-import { DEFAULT_SETTINGS } from '@/lib/types';
+import { useTheme } from '@/lib/theme';
+import { DEFAULT_SETTINGS, type MorarySettings, type ThemeMode } from '@/lib/types';
 
 const INTERVAL_OPTIONS: Array<{ value: MorarySettings['intervalMinutes']; label: string }> = [
   { value: 0, label: 'Desligado' },
@@ -17,7 +26,14 @@ const INTERVAL_OPTIONS: Array<{ value: MorarySettings['intervalMinutes']; label:
   { value: 180, label: '3h' },
 ];
 
+const THEME_OPTIONS: Array<{ value: ThemeMode; label: string; icon: typeof Sun }> = [
+  { value: 'system', label: 'Automático', icon: Monitor },
+  { value: 'light', label: 'Claro', icon: Sun },
+  { value: 'dark', label: 'Escuro', icon: Moon },
+];
+
 export function SettingsView() {
+  const { themeMode, setTheme } = useTheme();
   const [settings, setSettings] = useState<MorarySettings>(DEFAULT_SETTINGS);
   const [confirmClear, setConfirmClear] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -46,7 +62,7 @@ export function SettingsView() {
 
   const handleTestInvite = async () => {
     await sendRuntimeMessage({ type: 'TEST_INVITE' });
-    flashStatus('Convite de teste enviado! Confira a notificação do sistema.');
+    flashStatus('Convite de teste enviado! Olha a notificação do navegador.');
   };
 
   const handleExport = async () => {
@@ -71,11 +87,49 @@ export function SettingsView() {
     setSettings(DEFAULT_SETTINGS);
     setConfirmClear(false);
     await sendRuntimeMessage({ type: 'RESCHEDULE_ALARMS' });
-    flashStatus('Todos os dados locais foram apagados.');
+    flashStatus('Pronto, tudo foi apagado deste navegador.');
   };
 
   return (
     <div className="flex flex-col gap-4 animate-fade-up">
+      {/* Aparência (Modo Claro / Escuro) */}
+      <section
+        className="rounded-2xl border p-4"
+        style={{ backgroundColor: 'var(--card)' }}
+      >
+        <h2 className="font-display text-base font-semibold">Aparência</h2>
+        <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+          Escolha o tema que fica mais confortável para os seus olhos.
+        </p>
+
+        <div className="mt-3 grid grid-cols-3 gap-1.5">
+          {THEME_OPTIONS.map((option) => {
+            const Icon = option.icon;
+            const active = themeMode === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => void setTheme(option.value)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-medium transition-all"
+                style={{
+                  backgroundColor: active
+                    ? 'var(--primary)'
+                    : 'var(--background)',
+                  color: active
+                    ? 'var(--primary-foreground)'
+                    : 'var(--foreground)',
+                  borderColor: active ? 'var(--primary)' : 'var(--border)',
+                }}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{option.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Ritmo de convites */}
       <section
         className="rounded-2xl border p-4"
@@ -85,7 +139,7 @@ export function SettingsView() {
           Ritmo das pausas
         </h2>
         <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-          Escolha com que frequência o Morary envia um convite suave.
+          De quanto em quanto tempo você quer um aviso gentil para parar um pouco?
         </p>
 
         <div className="mt-3 grid grid-cols-4 gap-1.5">
@@ -120,7 +174,7 @@ export function SettingsView() {
               Modo silencioso
             </div>
             <div className="text-[11px] text-[var(--muted-foreground)]">
-              Pausa todos os convites sem culpa nem cobranças.
+              Deixa tudo quietinho, sem avisos nem cobranças.
             </div>
           </div>
           <input
@@ -140,10 +194,10 @@ export function SettingsView() {
         <label className="flex cursor-pointer items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-base font-semibold">
-              Horários críticos
+              Horários mais puxados
             </h2>
             <p className="text-[11px] text-[var(--muted-foreground)]">
-              Convites acolhedores no fim da tarde e à noite.
+              Um aviso a mais no fim da tarde e à noite, quando costuma pesar.
             </p>
           </div>
           <input
@@ -240,7 +294,7 @@ export function SettingsView() {
           style={{ backgroundColor: 'var(--background)' }}
         >
           <Bell className="h-3.5 w-3.5 text-[var(--primary)]" />
-          <span>Testar convite agora</span>
+          <span>Testar aviso agora</span>
         </button>
       </section>
 
@@ -253,11 +307,11 @@ export function SettingsView() {
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" />
           <div>
             <h2 className="font-display text-base font-semibold">
-              Privacidade local
+              Seus dados ficam só aqui
             </h2>
             <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--muted-foreground)]">
-              Tudo fica salvo apenas neste navegador. Sem conta, sem servidor e sem
-              acesso ao conteúdo dos sites que você visita.
+              Sem conta, sem servidor e sem ler nada dos sites que você abre. Suas
+              notas e áudios ficam guardados só neste navegador.
             </p>
           </div>
         </div>
@@ -279,12 +333,12 @@ export function SettingsView() {
             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-xs font-medium transition-colors"
             style={{
               backgroundColor: confirmClear
-                ? 'hsl(10, 65%, 92%)'
+                ? 'var(--danger-bg)'
                 : 'var(--background)',
               borderColor: confirmClear
-                ? 'hsl(10, 55%, 65%)'
+                ? 'var(--danger-border)'
                 : 'var(--border)',
-              color: confirmClear ? 'hsl(10, 50%, 35%)' : 'var(--foreground)',
+              color: confirmClear ? 'var(--danger-text)' : 'var(--foreground)',
             }}
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -312,15 +366,14 @@ export function SettingsView() {
       {/* Nota ética e apoio */}
       <footer
         className="flex items-start gap-2.5 rounded-2xl border p-3.5"
-        style={{ backgroundColor: 'hsla(20, 60%, 85%, 0.16)' }}
+        style={{ backgroundColor: 'var(--tint-peach)' }}
       >
         <HeartHandshake className="mt-0.5 h-4 w-4 shrink-0 text-[var(--peach-deep)]" />
         <p className="text-[11px] leading-relaxed text-[var(--muted-foreground)]">
-          O Morary não substitui acompanhamento psicológico. Se você estiver passando
-          por um momento difícil e precisar conversar, o{' '}
-          <strong className="text-[var(--foreground)]">CVV</strong> atende
-          gratuitamente 24h pelo telefone{' '}
-          <strong className="text-[var(--foreground)]">188</strong>.
+          O Morary não substitui terapia. Se você estiver num momento difícil e
+          quiser conversar com alguém, o{' '}
+          <strong className="text-[var(--foreground)]">CVV</strong> atende de
+          graça, 24h, pelo <strong className="text-[var(--foreground)]">188</strong>.
         </p>
       </footer>
     </div>

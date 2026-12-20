@@ -174,9 +174,7 @@ export function BreathingView({ companionState, onGoToMood }: BreathingViewProps
                 onClick={() => void handleSelectPattern(key)}
                 className="rounded-xl border px-3 py-2.5 text-left transition-all"
                 style={{
-                  backgroundColor: active
-                    ? 'hsla(145, 22%, 72%, 0.22)'
-                    : 'var(--card)',
+                  backgroundColor: active ? 'var(--tint-sage)' : 'var(--card)',
                   borderColor: active ? 'var(--primary)' : 'var(--border)',
                 }}
               >
@@ -253,7 +251,7 @@ export function BreathingView({ companionState, onGoToMood }: BreathingViewProps
             className="absolute h-36 w-36 rounded-full"
             style={{
               background:
-                'radial-gradient(circle, hsla(145, 25%, 72%, 0.32) 0%, hsla(145, 25%, 72%, 0.06) 70%, transparent 100%)',
+                'radial-gradient(circle, var(--glow-neutral) 0%, transparent 72%)',
               transform: `scale(${avatarScale})`,
               transition: isRunning
                 ? `transform ${currentPhase.seconds * 1000}ms cubic-bezier(0.4, 0, 0.2, 1)`
@@ -271,15 +269,18 @@ export function BreathingView({ companionState, onGoToMood }: BreathingViewProps
 
         {completed ? (
           <div className="mt-3 flex flex-col items-center animate-fade-up">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[hsla(145,25%,72%,0.25)] px-3 py-1 text-xs font-medium text-[var(--sage-deep)]">
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-[var(--sage-deep)]"
+              style={{ backgroundColor: 'var(--tint-sage)' }}
+            >
               <CheckCircle2 className="h-3.5 w-3.5" />
-              Pausa concluída
+              Pausa feita
             </span>
             <h2 className="mt-2 font-display text-2xl font-semibold">
-              Muito bem.
+              Pronto.
             </h2>
             <p className="mt-1 max-w-[260px] text-xs text-[var(--muted-foreground)]">
-              Você dedicou um instante só para você. Que tal notar como seu corpo está agora?
+              Que bom que você parou um pouquinho. Quer anotar como está se sentindo agora?
             </p>
             <button
               type="button"
@@ -347,7 +348,7 @@ export function BreathingView({ companionState, onGoToMood }: BreathingViewProps
       {/* Reflexão leve do momento */}
       <section
         className="rounded-2xl border p-4"
-        style={{ backgroundColor: 'hsla(20, 60%, 85%, 0.18)' }}
+        style={{ backgroundColor: 'var(--tint-peach)' }}
       >
         <div className="mb-2 flex items-center justify-between">
           <span className="text-[11px] font-medium uppercase tracking-[0.09em] text-[var(--peach-deep)]">

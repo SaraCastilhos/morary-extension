@@ -1,38 +1,38 @@
 /**
- * Micro-reflexões leves e acolhedoras (100% locais, sem API externa).
- * Tom fiel à proposta do Morary: gentil, humano e sem cobranças.
+ * Micro-reflexões leves, naturais e acolhedoras (100% locais).
+ * Linguagem simples, próxima de uma conversa calma — sem frases artificiais.
  */
 export const REFLECTIONS: string[] = [
-  'Você não precisa resolver todo o dia agora. Só o próximo passo — ou apenas esta respiração.',
-  'Solte os ombros por um instante. Às vezes a tensão mora no corpo antes mesmo de virar pensamento.',
-  'Descansar por dois minutos não atrasa o que importa. Só devolve fôlego para seguir com mais clareza.',
-  'Nem todo pensamento urgente é verdadeiro. Observe o que aparece, sem precisar acreditar em tudo.',
-  'Sempre existe o "depois". Se agora não for um bom momento, tudo bem continuar devagar.',
-  'Pequenas pausas evitam grandes exaustões. Você merece cuidar de si antes de chegar no limite.',
-  'Repare no som mais distante que consegue ouvir agora. Voltar para o presente costuma acalmar a pressa.',
-  'Fazer o possível de hoje já é o bastante. Seu ritmo não precisa competir com o de ninguém.',
-  'Se você falaria com carinho para um amigo cansado, ofereça um pouco dessa gentileza a você também.',
-  'Inspire devagar, como quem abre uma janela. Deixe sair o excesso na expiração.',
-  'Sentir ansiedade não significa que algo está errado com você — é apenas o corpo tentando proteger demais.',
-  'Que tal beber um gole de água e piscar longe da tela por dez segundos?',
+  'Você não precisa resolver o dia inteiro agora. Só o próximo passo — ou só respirar um pouco.',
+  'Solta os ombros por um segundo. A gente nem percebe quando trava eles.',
+  'Parar dois minutos não atrapalha nada. Às vezes é o que ajuda a voltar com a cabeça no lugar.',
+  'Nem todo pensamento apressado precisa de resposta agora. Dá para deixar ele passar.',
+  'Se agora não der, tudo bem. Sempre existe o depois.',
+  'Bebe um gole de água e olha para longe da tela por alguns segundos.',
+  'Fazer o que deu para fazer hoje já está bom. Amanhã você continua.',
+  'Que tal se tratar com a mesma paciência que você teria com alguém de quem gosta?',
   'Nem toda aba precisa ficar aberta agora — nem no navegador, nem na cabeça.',
-  'Um dia difícil é só um capítulo, não o livro inteiro. Vá com calma.',
-  'Pausar é um ato silencioso de cuidado. Você não precisa provar produtividade o tempo todo.',
+  'Inspira devagar, como se abrisse uma janela. Na saída do ar, deixa o peso ir junto.',
+  'Um dia cansativo não diz nada sobre o resto da sua semana. Vai com calma.',
+  'Presta atenção no som mais longe que você consegue ouvir agora. Isso costuma ajudar a voltar pro presente.',
+  'Sentir ansiedade cansa, mas não significa que você está fazendo algo errado.',
+  'Você não precisa estar produtivo o tempo todo para merecer descansar.',
+  'Só de parar um pouco aqui já é um cuidado bonito com você.',
 ];
 
 /** Mensagens curtas para as notificações de intervalo e horários críticos. */
 export const INVITE_MESSAGES = {
   interval: [
-    'Já faz um tempinho na tela. Que tal respirar com calma por 1 minuto?',
-    'Uma pausa pequena agora pode deixar o resto do dia mais leve.',
-    'Ei, sem pressa: quer fazer um check-in rápido de como você está?',
+    'Já faz um tempinho na tela. Quer respirar um pouco?',
+    'Pausa rápida? Dois minutinhos só para aliviar os ombros.',
+    'Oi, sem pressa: como você está se sentindo agora?',
   ],
   critical: [
-    'O fim do dia costuma pesar mais. Quer tirar um momento silencioso para respirar?',
-    'Chegando naquele horário mais corrido. Tudo bem desacelerar um pouquinho agora.',
-    'Um convite gentil para fechar a tela por um instante e ouvir seu corpo.',
+    'O fim do dia costuma pesar mais. Quer parar um pouquinho para respirar?',
+    'Chegando naquela hora mais corrida. Tudo bem desacelerar agora.',
+    'Antes de seguir, que tal um minutinho mais quieto?',
   ],
-  test: ['Este é um convite de teste do Morary. Quando quiser, é só respirar um pouco.'],
+  test: ['Oi! Esse é um aviso de teste do Morary. Quando quiser, é só pausar por aqui.'],
 };
 
 export function pickRandom<T>(items: T[], exclude?: T): T {

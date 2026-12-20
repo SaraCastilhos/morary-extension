@@ -109,16 +109,14 @@ export function MoodView() {
                 className="flex flex-col items-center gap-1 rounded-2xl px-2 py-2 transition-all"
                 style={{
                   backgroundColor: active
-                    ? 'hsla(145, 22%, 72%, 0.32)'
+                    ? 'var(--tint-sage-strong)'
                     : 'transparent',
-                  boxShadow: active
-                    ? '0 0 0 2px hsla(145, 25%, 35%, 0.3)'
-                    : 'none',
+                  boxShadow: active ? '0 0 0 2px var(--ring-sage)' : 'none',
                 }}
               >
                 <span className="text-2xl leading-none">{option.emoji}</span>
                 <span className="text-[10px] text-[var(--muted-foreground)]">
-                  {option.label.split(' ')[option.level === 1 || option.level === 5 ? 1 : 0]}
+                  {option.shortLabel}
                 </span>
               </button>
             );
@@ -232,7 +230,7 @@ export function MoodView() {
         {/* Insight gentil gerado localmente */}
         <div
           className="mt-4 flex items-start gap-2 rounded-xl border px-3 py-2.5"
-          style={{ backgroundColor: 'hsla(145, 20%, 72%, 0.14)' }}
+          style={{ backgroundColor: 'var(--tint-sage)' }}
         >
           <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--sage-deep)]" />
           <p className="text-[11px] leading-relaxed text-[var(--foreground)]">

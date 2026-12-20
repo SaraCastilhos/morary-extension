@@ -6,6 +6,32 @@ export type CompanionState = 'neutral' | 'invite' | 'relaxed' | 'silent';
 
 export type MoodLevel = 1 | 2 | 3 | 4 | 5;
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+export type SoundPresetId = 'rain' | 'brown' | 'breeze' | 'harmonic';
+
+export type SoundTimerMinutes = 0 | 5 | 15 | 30;
+
+export interface SoundState {
+  isPlaying: boolean;
+  preset: SoundPresetId;
+  /** Volume linear de 0 a 1. */
+  volume: number;
+  timerMinutes: SoundTimerMinutes;
+  /** Timestamp em ms quando o timer deve encerrar o som (ou null se livre). */
+  timerEndsAt: number | null;
+}
+
+export interface JournalEntry {
+  id: string;
+  timestamp: number;
+  prompt?: string;
+  text?: string;
+  /** ID do Blob salvo no IndexedDB (áudios não vão para o chrome.storage). */
+  audioId?: string;
+  audioDurationSec?: number;
+}
+
 export interface MoodEntry {
   id: string;
   timestamp: number;
@@ -20,6 +46,7 @@ export interface MoodEntry {
 export type BreathingPattern = '4-4-6' | '4-4-4-4';
 
 export interface MorarySettings {
+  theme: ThemeMode;
   /** 0 desativa os lembretes por intervalo. */
   intervalMinutes: 0 | 60 | 120 | 180;
   criticalHoursEnabled: boolean;
@@ -50,30 +77,33 @@ export interface CompanionMeta {
   badgeText: string;
 }
 
+/**
+ * Copy acolhedor e natural — sem frases robóticas ou que soem artificiais.
+ */
 export const COMPANION_META: Record<CompanionState, CompanionMeta> = {
   neutral: {
     emoji: '🌿',
-    label: 'Neutro',
-    description: 'Presente e discreto, acompanhando seu ritmo.',
-    badgeText: 'Por aqui com calma',
+    label: 'Por aqui',
+    description: 'Quando quiser respirar um pouco, é só abrir.',
+    badgeText: 'Por aqui, no seu ritmo',
   },
   invite: {
     emoji: '✨',
     label: 'Convite',
-    description: 'Um lembrete gentil de que vale fazer uma pequena pausa.',
-    badgeText: 'Que tal uma pausa?',
+    description: 'Só um minutinho longe da correria, se der agora.',
+    badgeText: 'Que tal uma pausa rápida?',
   },
   relaxed: {
     emoji: '😌',
-    label: 'Relaxado',
-    description: 'Sinal suave após um momento de autocuidado.',
-    badgeText: 'Obrigado por se cuidar',
+    label: 'Mais leve',
+    description: 'Fique à vontade para voltar ao seu dia sem pressa.',
+    badgeText: 'Que bom tirar esse tempo',
   },
   silent: {
     emoji: '🤍',
-    label: 'Silencioso',
-    description: 'Quieto, sem cobranças. Sempre existe o "depois".',
-    badgeText: 'Sem pressa, no seu tempo',
+    label: 'Quietinho',
+    description: 'Sem avisos por enquanto. Sempre existe o depois.',
+    badgeText: 'Tudo bem ficar quieto',
   },
 };
 
@@ -81,19 +111,20 @@ export interface MoodOption {
   level: MoodLevel;
   emoji: string;
   label: string;
-  /** Porcentagem visual para a barra do gráfico semanal. */
+  shortLabel: string;
   barValue: number;
 }
 
 export const MOOD_OPTIONS: MoodOption[] = [
-  { level: 1, emoji: '😰', label: 'Muito ansioso', barValue: 20 },
-  { level: 2, emoji: '😟', label: 'Preocupado', barValue: 40 },
-  { level: 3, emoji: '😐', label: 'Neutro', barValue: 60 },
-  { level: 4, emoji: '🙂', label: 'Bem', barValue: 80 },
-  { level: 5, emoji: '😊', label: 'Muito bem', barValue: 100 },
+  { level: 1, emoji: '😰', label: 'Muito ansioso', shortLabel: 'Ansioso', barValue: 20 },
+  { level: 2, emoji: '😟', label: 'Preocupado', shortLabel: 'Tenso', barValue: 40 },
+  { level: 3, emoji: '😐', label: 'Neutro', shortLabel: 'Neutro', barValue: 60 },
+  { level: 4, emoji: '🙂', label: 'Bem', shortLabel: 'Bem', barValue: 80 },
+  { level: 5, emoji: '😊', label: 'Muito bem', shortLabel: 'Ótimo', barValue: 100 },
 ];
 
 export const DEFAULT_SETTINGS: MorarySettings = {
+  theme: 'system',
   intervalMinutes: 180,
   criticalHoursEnabled: true,
   criticalTimes: ['18:00', '21:00'],
@@ -111,8 +142,31 @@ export const DEFAULT_STATE: MoraryState = {
   lastCriticalDateBySlot: {},
 };
 
+export const DEFAULT_SOUND_STATE: SoundState = {
+  isPlaying: false,
+  preset: 'rain',
+  volume: 0.45,
+  timerMinutes: 15,
+  timerEndsAt: null,
+};
+
 /** Mensagens tipadas trocadas entre Popup/SidePanel e o Background Service Worker. */
 export type RuntimeMessage =
   | { type: 'RESCHEDULE_ALARMS' }
   | { type: 'SET_COMPANION_STATE'; state: CompanionState; autoResetMinutes?: number }
-  | { type: 'TEST_INVITE' };
+  | { type: 'TEST_INVITE' }
+  | { type: 'OFFSCREEN_READY' }
+  | {
+      type: 'SOUND_PLAY';
+      preset: SoundPresetId;
+      volume: number;
+      timerMinutes: SoundTimerMinutes;
+    }
+  | { type: 'SOUND_STOP' }
+  | { type: 'SOUND_SET_VOLUME'; volume: number };
+
+/** Mensagens enviadas exclusivamente do Background para o Offscreen Document. */
+export type OffscreenMessage =
+  | { target: 'offscreen'; type: 'OFFSCREEN_PLAY'; preset: SoundPresetId; volume: number }
+  | { target: 'offscreen'; type: 'OFFSCREEN_STOP' }
+  | { target: 'offscreen'; type: 'OFFSCREEN_VOLUME'; volume: number };

@@ -1,12 +1,14 @@
 @import "tailwindcss";
 
 /*
- * Design tokens do Morary — preservados 100% da landing page original (`style.css`).
+ * Design tokens do Morary — temas Claro e Escuro acolhedores.
  * As fontes Playfair Display e DM Sans são carregadas localmente via @fontsource
  * (sem CDN externo), obedecendo à Content Security Policy (CSP) do Manifest V3
  * e garantindo funcionamento offline instantâneo.
  */
 :root {
+  color-scheme: light;
+
   --background: hsl(40, 33%, 98%);
   --foreground: hsl(150, 10%, 20%);
   --card: hsl(40, 30%, 96%);
@@ -16,20 +18,76 @@
   --secondary: hsl(30, 30%, 92%);
   --secondary-foreground: hsl(150, 10%, 25%);
   --muted: hsl(40, 20%, 94%);
-  --muted-foreground: hsl(150, 5%, 45%);
+  --muted-foreground: hsl(150, 5%, 44%);
   --accent: hsl(20, 40%, 88%);
   --accent-foreground: hsl(150, 10%, 20%);
   --border: hsl(40, 20%, 89%);
   --sage: hsl(145, 20%, 72%);
-  --sage-deep: hsl(145, 25%, 35%);
+  --sage-deep: hsl(145, 25%, 34%);
   --peach: hsl(20, 60%, 85%);
-  --peach-deep: hsl(15, 45%, 62%);
+  --peach-deep: hsl(15, 45%, 56%);
   --cream: hsl(40, 40%, 95%);
   --warm-gray: hsl(30, 10%, 58%);
+
+  --surface-gradient: linear-gradient(180deg, hsl(40, 38%, 97%) 0%, hsl(40, 33%, 98%) 100%);
+  --header-bg: hsla(40, 33%, 98%, 0.92);
+  --tint-sage: hsla(145, 22%, 72%, 0.2);
+  --tint-sage-strong: hsla(145, 22%, 72%, 0.34);
+  --tint-peach: hsla(20, 60%, 85%, 0.22);
+  --ring-sage: hsla(145, 25%, 35%, 0.32);
+  --danger-bg: hsl(10, 65%, 92%);
+  --danger-border: hsl(10, 55%, 65%);
+  --danger-text: hsl(10, 50%, 35%);
+  --glow-neutral: hsla(145, 22%, 72%, 0.35);
+  --glow-invite: hsla(145, 32%, 52%, 0.42);
+  --glow-relaxed: hsla(20, 60%, 82%, 0.5);
+  --glow-silent: hsla(40, 20%, 84%, 0.32);
 
   --font-display: 'Playfair Display', Georgia, serif;
   --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
   --radius: 0.75rem;
+}
+
+/*
+ * Modo escuro botânico/noturno — evita preto puro agressivo para
+ * realmente descansar os olhos durante a noite ou em ambientes escuros.
+ */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --background: hsl(150, 12%, 10%);
+  --foreground: hsl(40, 22%, 91%);
+  --card: hsl(150, 11%, 14%);
+  --card-foreground: hsl(40, 22%, 91%);
+  --primary: hsl(145, 34%, 54%);
+  --primary-foreground: hsl(150, 18%, 10%);
+  --secondary: hsl(150, 10%, 19%);
+  --secondary-foreground: hsl(40, 18%, 86%);
+  --muted: hsl(150, 9%, 19%);
+  --muted-foreground: hsl(40, 10%, 66%);
+  --accent: hsl(20, 26%, 24%);
+  --accent-foreground: hsl(40, 22%, 91%);
+  --border: hsl(150, 10%, 23%);
+  --sage: hsl(145, 24%, 46%);
+  --sage-deep: hsl(145, 38%, 70%);
+  --peach: hsl(20, 36%, 32%);
+  --peach-deep: hsl(20, 64%, 75%);
+  --cream: hsl(150, 10%, 16%);
+  --warm-gray: hsl(30, 8%, 55%);
+
+  --surface-gradient: linear-gradient(180deg, hsl(150, 13%, 9%) 0%, hsl(150, 12%, 11%) 100%);
+  --header-bg: hsla(150, 12%, 10%, 0.92);
+  --tint-sage: hsla(145, 28%, 45%, 0.18);
+  --tint-sage-strong: hsla(145, 30%, 50%, 0.28);
+  --tint-peach: hsla(20, 40%, 40%, 0.18);
+  --ring-sage: hsla(145, 38%, 62%, 0.45);
+  --danger-bg: hsla(10, 45%, 24%, 0.55);
+  --danger-border: hsl(10, 48%, 44%);
+  --danger-text: hsl(10, 75%, 80%);
+  --glow-neutral: hsla(145, 26%, 48%, 0.26);
+  --glow-invite: hsla(145, 36%, 54%, 0.34);
+  --glow-relaxed: hsla(20, 50%, 58%, 0.28);
+  --glow-silent: hsla(150, 8%, 40%, 0.2);
 }
 
 @layer base {
@@ -48,6 +106,7 @@
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    transition: background-color 220ms ease, color 220ms ease;
   }
 
   h1,
@@ -90,7 +149,7 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: hsla(145, 20%, 60%, 0.35);
+  background: hsla(145, 20%, 55%, 0.35);
   border-radius: 9999px;
 }
 

@@ -10,11 +10,13 @@ import tailwindcss from '@tailwindcss/vite';
  * Decisão importante de privacidade e aprovação na loja:
  * - ZERO `host_permissions` (`<all_urls>`). O Morary não lê nem altera
  *   o conteúdo das páginas que a pessoa visita.
- * - Apenas as 4 permissões estritamente necessárias ao MVP:
- *   - `alarms`: agenda pausas e horários críticos mesmo com o worker dormindo.
- *   - `storage`: salva humor, ajustes e estado localmente (`chrome.storage.local`).
+ * - Apenas as 5 permissões estritamente necessárias:
+ *   - `alarms`: agenda pausas, horários críticos e timer dos sons mesmo com o worker dormindo.
+ *   - `storage`: salva humor, diário (texto), ajustes e estado localmente (`chrome.storage.local`).
  *   - `notifications`: envia convites gentis de pausa.
  *   - `sidePanel`: abre o espaço completo de pausa na lateral do navegador.
+ *   - `offscreen`: mantém os sons relaxantes tocando em segundo plano (Web Audio API)
+ *     mesmo depois que o popup ou painel lateral é fechado.
  */
 export default defineConfig({
   srcDir: 'src',
@@ -26,8 +28,8 @@ export default defineConfig({
     name: 'Morary — Bem-Estar Emocional',
     short_name: 'Morary',
     description:
-      'Um espaço silencioso para respirar, se entender e seguir. Pausas guiadas e registro emocional sem pressão.',
-    permissions: ['alarms', 'storage', 'notifications', 'sidePanel'],
+      'Um espaço silencioso para respirar, se entender e seguir. Pausas guiadas, sons calmos, diário privado e registro de humor.',
+    permissions: ['alarms', 'storage', 'notifications', 'sidePanel', 'offscreen'],
     icons: {
       16: 'icon/16.png',
       32: 'icon/32.png',

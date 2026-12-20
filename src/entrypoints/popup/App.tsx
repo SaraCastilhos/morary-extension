@@ -1,30 +1,33 @@
 import { useEffect, useState } from 'react';
-import { PanelRightOpen, Sparkles } from 'lucide-react';
+import { Moon, PanelRightOpen, Sparkles, Sun, Volume2 } from 'lucide-react';
 import { CompanionAvatar } from '@/components/CompanionAvatar';
+import { SOUND_PRESETS } from '@/data/journalPrompts';
 import {
   addMoodEntry,
   getMoraryState,
+  getSoundState,
   sendRuntimeMessage,
   STORAGE_KEYS,
 } from '@/lib/storage';
+import { useTheme } from '@/lib/theme';
 import {
   COMPANION_META,
+  DEFAULT_SOUND_STATE,
   MOOD_OPTIONS,
   type CompanionState,
   type MoodLevel,
   type MoraryState,
+  type SoundState,
 } from '@/lib/types';
 
 /**
- * Popup do Morary (check-in rápido de 5 segundos).
- *
- * Detalhe técnico importante de Manifest V3:
- * - O `chrome.sidePanel.open({ windowId })` precisa ser chamado de forma
- *   SÍNCRONA dentro do clique do usuário (`onClick`), sem `await` antes.
- * - Por isso buscamos o `windowId` atual logo ao montar o componente.
+ * Popup do Morary (check-in rápido).
+ * `chrome.sidePanel.open({ windowId })` é chamado de forma síncrona no onClick.
  */
 export default function App() {
+  const { effectiveTheme, toggleTheme } = useTheme();
   const [companionState, setCompanionState] = useState<CompanionState>('neutral');
+  const [soundState, setSoundState] = useState<SoundState>(DEFAULT_SOUND_STATE);
   const [currentWindowId, setCurrentWindowId] = useState<number | null>(null);
   const [selectedMood, setSelectedMood] = useState<MoodLevel | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -33,6 +36,7 @@ export default function App() {
     void getMoraryState().then((state) => {
       setCompanionState(state.companionState);
     });
+    void getSoundState().then(setSoundState);
 
     void chrome.windows.getCurrent().then((win) => {
       if (win.id !== undefined) {
@@ -45,9 +49,11 @@ export default function App() {
       areaName: string,
     ) => {
       if (areaName !== 'local') return;
-      const stateChange = changes[STORAGE_KEYS.state];
-      if (stateChange?.newValue) {
-        setCompanionState((stateChange.newValue as MoraryState).companionState);
+      if (changes[STORAGE_KEYS.state]?.newValue) {
+        setCompanionState((changes[STORAGE_KEYS.state].newValue as MoraryState).companionState);
+      }
+      if (changes[STORAGE_KEYS.soundState]?.newValue) {
+        setSoundState(changes[STORAGE_KEYS.soundState].newValue as SoundState);
       }
     };
 
@@ -56,6 +62,7 @@ export default function App() {
   }, []);
 
   const meta = COMPANION_META[companionState];
+  const playingPreset = SOUND_PRESETS.find((p) => p.id === soundState.preset);
 
   const handleOpenSidePanel = () => {
     if (currentWindowId !== null && chrome.sidePanel?.open) {
@@ -68,7 +75,7 @@ export default function App() {
       url: chrome.runtime.getURL('sidepanel.html'),
       type: 'popup',
       width: 420,
-      height: 680,
+      height: 700,
     });
     window.close();
   };
@@ -77,7 +84,7 @@ export default function App() {
     setSelectedMood(level);
     await addMoodEntry({ level, intensity: 3 });
     setCompanionState('relaxed');
-    setFeedback('Registro salvo localmente. Obrigado por olhar para você.');
+    setFeedback('Salvo por aqui. Obrigado por olhar para você.');
     await sendRuntimeMessage({
       type: 'SET_COMPANION_STATE',
       state: 'relaxed',
@@ -87,7 +94,7 @@ export default function App() {
 
   const handleLater = async () => {
     setCompanionState('silent');
-    setFeedback('Tudo bem. Sempre existe o "depois".');
+    setFeedback('Tudo bem. Sempre existe o depois.');
     await sendRuntimeMessage({
       type: 'SET_COMPANION_STATE',
       state: 'silent',
@@ -98,32 +105,52 @@ export default function App() {
   return (
     <main
       className="w-[340px] p-5 text-[var(--foreground)]"
-      style={{
-        background:
-          'linear-gradient(180deg, hsl(40, 40%, 97%) 0%, hsl(40, 33%, 98%) 100%)',
-      }}
+      style={{ background: 'var(--surface-gradient)' }}
     >
-      {/* Topo discreto com estado atual */}
-      <div className="mb-3 flex items-center justify-between">
+      {/* Topo discreto com estado e botão de tema */}
+      <div className="mb-3 flex items-center justify-between gap-2">
         <span className="font-display text-lg font-semibold tracking-tight">
           Morary
         </span>
-        <span
-          className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
-          style={{
-            backgroundColor:
-              companionState === 'invite'
-                ? 'hsla(145, 25%, 72%, 0.25)'
-                : 'var(--card)',
-            color:
-              companionState === 'invite'
-                ? 'var(--sage-deep)'
-                : 'var(--muted-foreground)',
-          }}
-        >
-          <span>{meta.emoji}</span>
-          <span>{meta.label}</span>
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span
+            className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+            style={{
+              backgroundColor:
+                companionState === 'invite' ? 'var(--tint-sage)' : 'var(--card)',
+              color:
+                companionState === 'invite'
+                  ? 'var(--sage-deep)'
+                  : 'var(--muted-foreground)',
+            }}
+          >
+            <span>{meta.emoji}</span>
+            <span>{meta.label}</span>
+          </span>
+
+          <button
+            type="button"
+            onClick={() => void toggleTheme()}
+            title={
+              effectiveTheme === 'dark'
+                ? 'Mudar para modo claro'
+                : 'Mudar para modo escuro'
+            }
+            aria-label={
+              effectiveTheme === 'dark'
+                ? 'Mudar para modo claro'
+                : 'Mudar para modo escuro'
+            }
+            className="flex h-7 w-7 items-center justify-center rounded-full border text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+            style={{ backgroundColor: 'var(--card)' }}
+          >
+            {effectiveTheme === 'dark' ? (
+              <Sun className="h-3.5 w-3.5" />
+            ) : (
+              <Moon className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Companheiro central */}
@@ -137,13 +164,33 @@ export default function App() {
         </p>
       </div>
 
+      {/* Faixa rápida caso um som relaxante esteja tocando */}
+      {soundState.isPlaying && playingPreset && (
+        <div
+          className="mt-3 flex items-center justify-between gap-2 rounded-full border px-3 py-1.5 text-[11px]"
+          style={{ backgroundColor: 'var(--tint-sage)', borderColor: 'var(--primary)' }}
+        >
+          <span className="inline-flex items-center gap-1.5 text-[var(--foreground)]">
+            <Volume2 className="h-3.5 w-3.5 text-[var(--primary)]" />
+            <span>{playingPreset.title}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void sendRuntimeMessage({ type: 'SOUND_STOP' })}
+            className="rounded-full px-2 py-0.5 text-[10px] font-medium text-[var(--sage-deep)] hover:underline"
+          >
+            Pausar
+          </button>
+        </div>
+      )}
+
       {/* Check-in rápido de humor */}
       <section
         className="mt-4 rounded-2xl border p-3.5"
         style={{ backgroundColor: 'var(--card)' }}
       >
         <p className="mb-2.5 text-center text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--muted-foreground)]">
-          Como você se sente agora?
+          Como você está agora?
         </p>
         <div className="flex items-center justify-between gap-1">
           {MOOD_OPTIONS.map((option) => {
@@ -158,11 +205,9 @@ export default function App() {
                 className="flex h-11 w-11 items-center justify-center rounded-full text-xl transition-all duration-200 hover:scale-105"
                 style={{
                   backgroundColor: isActive
-                    ? 'hsla(145, 22%, 72%, 0.35)'
+                    ? 'var(--tint-sage-strong)'
                     : 'transparent',
-                  boxShadow: isActive
-                    ? '0 0 0 2px hsla(145, 25%, 35%, 0.35)'
-                    : 'none',
+                  boxShadow: isActive ? '0 0 0 2px var(--ring-sage)' : 'none',
                 }}
               >
                 {option.emoji}
@@ -206,7 +251,10 @@ export default function App() {
       {/* Dica de atalho */}
       <p className="mt-3 text-center text-[10px] text-[var(--muted-foreground)]">
         Atalho rápido:{' '}
-        <kbd className="rounded border bg-[var(--card)] px-1.5 py-0.5 font-mono text-[10px]">
+        <kbd
+          className="rounded border px-1.5 py-0.5 font-mono text-[10px]"
+          style={{ backgroundColor: 'var(--card)' }}
+        >
           Alt+Shift+M
         </kbd>
       </p>

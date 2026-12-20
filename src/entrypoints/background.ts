@@ -1,33 +1,44 @@
 import { INVITE_MESSAGES, pickRandom } from '@/data/reflections';
-import { formatDateKey, getMoraryState, getSettings, saveMoraryState } from '@/lib/storage';
-import type { CompanionState, RuntimeMessage } from '@/lib/types';
+import {
+  formatDateKey,
+  getMoraryState,
+  getSettings,
+  getSoundState,
+  saveMoraryState,
+  saveSoundState,
+} from '@/lib/storage';
+import type {
+  CompanionState,
+  OffscreenMessage,
+  RuntimeMessage,
+  SoundPresetId,
+  SoundTimerMinutes,
+} from '@/lib/types';
 
 /**
  * Background Service Worker do Morary (Manifest V3).
  *
- * Conceito essencial de MV3:
- * - O Service Worker NÃO fica ligado o tempo todo: o navegador hiberna ele
- *   após ~30 segundos sem atividade para economizar memória e bateria.
- * - Por isso, NUNCA usamos `setInterval` ou `setTimeout` para pausas longas.
- * - Em vez disso, usamos `chrome.alarms`, que acorda o worker na hora certa.
+ * - O Service Worker hiberna após ~30s sem atividade.
+ * - Usamos `chrome.alarms` para pausas programadas, horários críticos e timer de som.
+ * - Para tocar sons relaxantes mesmo com o painel fechado, criamos um
+ *   `offscreen document` (`offscreen.html`) sob demanda e fechamos quando parar.
  */
 
 const ALARM_INTERVAL = 'morary-interval-pause';
 const ALARM_CRITICAL_CHECK = 'morary-critical-check';
 const ALARM_STATE_RESET = 'morary-state-reset';
+const ALARM_SOUND_TIMER = 'morary-sound-timer';
 const NOTIFICATION_ID = 'morary-gentle-invite';
+const OFFSCREEN_PATH = 'offscreen.html';
 
-/** Converte "HH:mm" em minutos desde a meia-noite (0 a 1439). */
+let creatingOffscreen: Promise<void> | null = null;
+
 function parseMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(':').map((n) => Number(n));
   if (Number.isNaN(h) || Number.isNaN(m)) return 0;
   return h * 60 + m;
 }
 
-/**
- * Verifica se o horário atual está dentro da janela de Não Perturbe.
- * Trata corretamente janelas que atravessam a meia-noite (ex.: 23:00 → 08:00).
- */
 function isInDndWindow(now: Date, startStr: string, endStr: string): boolean {
   const current = now.getHours() * 60 + now.getMinutes();
   const start = parseMinutes(startStr);
@@ -37,17 +48,15 @@ function isInDndWindow(now: Date, startStr: string, endStr: string): boolean {
   if (start < end) {
     return current >= start && current < end;
   }
-  // Atravessa a meia-noite (ex.: 23:00 até 08:00)
   return current >= start || current < end;
 }
 
-/** Atualiza o badge discreto e o tooltip do ícone do Morary na barra do navegador. */
 async function updateActionBadge(state: CompanionState): Promise<void> {
   const titles: Record<CompanionState, string> = {
-    neutral: 'Morary — Companheiro de bem-estar',
-    invite: 'Morary — Que tal uma pausa suave?',
-    relaxed: 'Morary — Relaxado após o cuidado',
-    silent: 'Morary — Modo silencioso (sem cobranças)',
+    neutral: 'Morary — Por aqui, no seu ritmo',
+    invite: 'Morary — Que tal uma pausa rápida?',
+    relaxed: 'Morary — Que bom tirar esse tempo',
+    silent: 'Morary — Quietinho, sem avisos',
   };
 
   await chrome.action.setTitle({ title: titles[state] });
@@ -60,7 +69,6 @@ async function updateActionBadge(state: CompanionState): Promise<void> {
   }
 }
 
-/** Agenda ou cancela todos os alarmes de acordo com as configurações salvas. */
 async function rescheduleAlarms(): Promise<void> {
   const settings = await getSettings();
 
@@ -76,7 +84,6 @@ async function rescheduleAlarms(): Promise<void> {
     return;
   }
 
-  // 1) Pausas em intervalo programado (1h, 2h ou 3h)
   if (settings.intervalMinutes > 0) {
     await chrome.alarms.create(ALARM_INTERVAL, {
       delayInMinutes: settings.intervalMinutes,
@@ -84,7 +91,6 @@ async function rescheduleAlarms(): Promise<void> {
     });
   }
 
-  // 2) Verificação leve dos horários críticos (a cada 15 minutos)
   if (settings.criticalHoursEnabled && settings.criticalTimes.length > 0) {
     await chrome.alarms.create(ALARM_CRITICAL_CHECK, {
       delayInMinutes: 1,
@@ -96,7 +102,6 @@ async function rescheduleAlarms(): Promise<void> {
   await updateActionBadge(current.companionState);
 }
 
-/** Transita o estado do companheiro, atualiza o badge e agenda retorno suave ao neutro. */
 async function setCompanionState(
   state: CompanionState,
   autoResetMinutes?: number,
@@ -115,11 +120,9 @@ async function setCompanionState(
   }
 }
 
-/** Envia um convite gentil via notificação nativa do navegador. */
 async function triggerGentleInvite(reason: 'interval' | 'critical' | 'test'): Promise<void> {
   const settings = await getSettings();
 
-  // Respeita modo silencioso e horário de Não Perturbe (exceto quando é teste manual).
   if (reason !== 'test') {
     if (settings.quietMode) return;
     if (isInDndWindow(new Date(), settings.dndStart, settings.dndEnd)) return;
@@ -141,7 +144,6 @@ async function triggerGentleInvite(reason: 'interval' | 'critical' | 'test'): Pr
   });
 }
 
-/** Checa se já entramos em algum dos horários críticos de hoje (janela de até 25 min). */
 async function checkCriticalHours(): Promise<void> {
   const settings = await getSettings();
   if (settings.quietMode || !settings.criticalHoursEnabled) return;
@@ -158,7 +160,6 @@ async function checkCriticalHours(): Promise<void> {
     const slotMinutes = parseMinutes(slot);
     const diff = nowMinutes - slotMinutes;
 
-    // Dispara uma única vez por dia dentro de uma janela gentil de 0 a 25 minutos após o horário.
     if (diff >= 0 && diff <= 25 && state.lastCriticalDateBySlot[slot] !== todayKey) {
       await saveMoraryState({
         lastCriticalDateBySlot: { [slot]: todayKey },
@@ -169,11 +170,6 @@ async function checkCriticalHours(): Promise<void> {
   }
 }
 
-/**
- * Tenta abrir o Side Panel na janela ativa; se o navegador bloquear por falta
- * de user gesture (comum em cliques de notificação), abre uma janela compacta
- * dedicada ao `sidepanel.html` como fallback seguro.
- */
 async function openPauseSurface(preferredWindowId?: number): Promise<void> {
   try {
     let targetWindowId = preferredWindowId;
@@ -186,34 +182,119 @@ async function openPauseSurface(preferredWindowId?: number): Promise<void> {
       return;
     }
   } catch {
-    // Fallback logo abaixo
+    // Fallback para janela compacta dedicada
   }
 
   await chrome.windows.create({
     url: chrome.runtime.getURL('sidepanel.html'),
     type: 'popup',
     width: 420,
-    height: 680,
+    height: 700,
+  });
+}
+
+/* =========================================
+   Gerenciamento do Offscreen Document (Sons)
+   ========================================= */
+async function ensureOffscreenDocument(): Promise<void> {
+  const offscreenUrl = chrome.runtime.getURL(OFFSCREEN_PATH);
+  const existingContexts = await chrome.runtime.getContexts({
+    contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+    documentUrls: [offscreenUrl],
+  });
+
+  if (existingContexts.length > 0) return;
+
+  if (creatingOffscreen) {
+    await creatingOffscreen;
+    return;
+  }
+
+  creatingOffscreen = chrome.offscreen.createDocument({
+    url: OFFSCREEN_PATH,
+    reasons: [chrome.offscreen.Reason.AUDIO_PLAYBACK],
+    justification: 'Reproduzir sons relaxantes contínuos em segundo plano escolhidos pelo usuário.',
+  });
+
+  try {
+    await creatingOffscreen;
+  } finally {
+    creatingOffscreen = null;
+  }
+}
+
+async function sendToOffscreen(message: OffscreenMessage): Promise<void> {
+  try {
+    await chrome.runtime.sendMessage(message);
+  } catch {
+    // Offscreen pode estar fechando ou ainda iniciando (no boot ele lê o storage).
+  }
+}
+
+async function handleSoundPlay(
+  preset: SoundPresetId,
+  volume: number,
+  timerMinutes: SoundTimerMinutes,
+): Promise<void> {
+  await chrome.alarms.clear(ALARM_SOUND_TIMER);
+  const timerEndsAt = timerMinutes > 0 ? Date.now() + timerMinutes * 60 * 1000 : null;
+
+  await saveSoundState({
+    isPlaying: true,
+    preset,
+    volume,
+    timerMinutes,
+    timerEndsAt,
+  });
+
+  if (timerMinutes > 0) {
+    await chrome.alarms.create(ALARM_SOUND_TIMER, {
+      delayInMinutes: timerMinutes,
+    });
+  }
+
+  await ensureOffscreenDocument();
+  await sendToOffscreen({
+    target: 'offscreen',
+    type: 'OFFSCREEN_PLAY',
+    preset,
+    volume,
+  });
+}
+
+async function handleSoundStop(): Promise<void> {
+  await chrome.alarms.clear(ALARM_SOUND_TIMER);
+  await saveSoundState({ isPlaying: false, timerEndsAt: null });
+  await sendToOffscreen({ target: 'offscreen', type: 'OFFSCREEN_STOP' });
+}
+
+async function handleSoundVolume(volume: number): Promise<void> {
+  await saveSoundState({ volume });
+  await sendToOffscreen({
+    target: 'offscreen',
+    type: 'OFFSCREEN_VOLUME',
+    volume,
   });
 }
 
 export default defineBackground(() => {
-  // Ao instalar ou atualizar a extensão
   chrome.runtime.onInstalled.addListener(() => {
     void rescheduleAlarms();
   });
 
-  // Ao abrir o navegador novamente
   chrome.runtime.onStartup.addListener(() => {
+    // Ao reabrir o navegador, nenhum áudio está tocando ainda.
+    void saveSoundState({ isPlaying: false, timerEndsAt: null });
     void rescheduleAlarms();
   });
 
-  // Quando um alarme programado dispara
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === ALARM_INTERVAL) {
       void triggerGentleInvite('interval');
     } else if (alarm.name === ALARM_CRITICAL_CHECK) {
       void checkCriticalHours();
+    } else if (alarm.name === ALARM_SOUND_TIMER) {
+      void handleSoundStop();
     } else if (alarm.name === ALARM_STATE_RESET) {
       void (async () => {
         const settings = await getSettings();
@@ -224,22 +305,18 @@ export default defineBackground(() => {
     }
   });
 
-  // Cliques nos botões da notificação gentil
   chrome.notifications.onButtonClicked.addListener((notificationId, buttonIndex) => {
     if (notificationId !== NOTIFICATION_ID) return;
     void chrome.notifications.clear(NOTIFICATION_ID);
 
     if (buttonIndex === 0) {
-      // "Fazer uma pausa"
       void setCompanionState('neutral');
       void openPauseSurface();
     } else if (buttonIndex === 1) {
-      // "Agora não (depois)" — sem culpa, sem cobrança
       void setCompanionState('silent', 120);
     }
   });
 
-  // Clique no corpo da notificação abre o espaço de pausa
   chrome.notifications.onClicked.addListener((notificationId) => {
     if (notificationId !== NOTIFICATION_ID) return;
     void chrome.notifications.clear(NOTIFICATION_ID);
@@ -247,9 +324,6 @@ export default defineBackground(() => {
     void openPauseSurface();
   });
 
-  // Atalho de teclado global (Alt+Shift+M)
-  // Chamamos `chrome.sidePanel.open` sincronamente com `tab.windowId` para preservar
-  // o "user gesture" exigido pelo Chrome.
   chrome.commands.onCommand.addListener((command, tab) => {
     if (command !== 'trigger-pause') return;
 
@@ -262,16 +336,38 @@ export default defineBackground(() => {
     }
   });
 
-  // Mensagens enviadas pelo Popup ou Side Panel
-  chrome.runtime.onMessage.addListener((message: RuntimeMessage) => {
-    if (!message || typeof message !== 'object' || !('type' in message)) return;
+  chrome.runtime.onMessage.addListener((message: unknown) => {
+    if (!message || typeof message !== 'object') return;
+    // Ignora mensagens destinadas exclusivamente ao Offscreen Document.
+    if ('target' in message && (message as { target?: string }).target === 'offscreen') return;
 
-    if (message.type === 'RESCHEDULE_ALARMS') {
+    const msg = message as RuntimeMessage;
+    if (!('type' in msg)) return;
+
+    if (msg.type === 'RESCHEDULE_ALARMS') {
       void rescheduleAlarms();
-    } else if (message.type === 'SET_COMPANION_STATE') {
-      void setCompanionState(message.state, message.autoResetMinutes);
-    } else if (message.type === 'TEST_INVITE') {
+    } else if (msg.type === 'SET_COMPANION_STATE') {
+      void setCompanionState(msg.state, msg.autoResetMinutes);
+    } else if (msg.type === 'TEST_INVITE') {
       void triggerGentleInvite('test');
+    } else if (msg.type === 'OFFSCREEN_READY') {
+      void (async () => {
+        const soundState = await getSoundState();
+        if (soundState.isPlaying) {
+          await sendToOffscreen({
+            target: 'offscreen',
+            type: 'OFFSCREEN_PLAY',
+            preset: soundState.preset,
+            volume: soundState.volume,
+          });
+        }
+      })();
+    } else if (msg.type === 'SOUND_PLAY') {
+      void handleSoundPlay(msg.preset, msg.volume, msg.timerMinutes);
+    } else if (msg.type === 'SOUND_STOP') {
+      void handleSoundStop();
+    } else if (msg.type === 'SOUND_SET_VOLUME') {
+      void handleSoundVolume(msg.volume);
     }
   });
 });
