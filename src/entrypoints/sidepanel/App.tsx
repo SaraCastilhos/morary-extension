@@ -11,6 +11,7 @@ import {
   Wind,
 } from 'lucide-react';
 import { CompanionAvatar } from '@/components/CompanionAvatar';
+import { OnboardingView } from '@/components/OnboardingView';
 import { PauseView } from '@/features/breathing/PauseView';
 import { JournalView } from '@/features/journal/JournalView';
 import { MoodView } from '@/features/mood/MoodView';
@@ -26,6 +27,7 @@ import { useTheme } from '@/lib/theme';
 import {
   COMPANION_META,
   DEFAULT_SOUND_STATE,
+  DEFAULT_STATE,
   type MoraryState,
   type SoundState,
 } from '@/lib/types';
@@ -44,16 +46,17 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('pause');
   const [showSettings, setShowSettings] = useState(false);
   const [soundState, setSoundState] = useState<SoundState>(DEFAULT_SOUND_STATE);
+  const [loaded, setLoaded] = useState(false);
   const [moraryState, setMoraryState] = useState<MoraryState>({
-    companionState: 'neutral',
+    ...DEFAULT_STATE,
     companionUpdatedAt: Date.now(),
-    pausesCompleted: 0,
-    lastPauseAt: null,
-    lastCriticalDateBySlot: {},
   });
 
   useEffect(() => {
-    void getMoraryState().then(setMoraryState);
+    void getMoraryState().then((state) => {
+      setMoraryState(state);
+      setLoaded(true);
+    });
     void getSoundState().then(setSoundState);
 
     const handleChange = (
@@ -74,6 +77,25 @@ export default function App() {
   }, []);
 
   const meta = COMPANION_META[moraryState.companionState];
+
+  if (!loaded) {
+    return (
+      <div
+        className="min-h-screen"
+        style={{ background: 'var(--surface-gradient)' }}
+      />
+    );
+  }
+
+  if (!moraryState.onboardingDone) {
+    return (
+      <OnboardingView
+        onComplete={() =>
+          setMoraryState((prev) => ({ ...prev, onboardingDone: true }))
+        }
+      />
+    );
+  }
 
   return (
     <div

@@ -304,6 +304,181 @@ export async function exportAllData(): Promise<string> {
   );
 }
 
+export interface ParsedBackup {
+  moodEntries: MoodEntry[];
+  journalEntries: JournalEntry[];
+  settings?: Partial<MorarySettings>;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Valida e higieniza um backup JSON exportado pelo Morary antes de mesclar.
+ */
+export function parseBackupJson(rawText: string): ParsedBackup {
+  let data: unknown;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    throw new Error('Esse arquivo não parece ser um JSON válido.');
+  }
+
+  if (!isPlainObject(data)) {
+    throw new Error('O conteúdo do arquivo não está no formato esperado pelo Morary.');
+  }
+
+  const rawMoods = Array.isArray(data.moodEntries) ? data.moodEntries : [];
+  const rawJournals = Array.isArray(data.journalEntries) ? data.journalEntries : [];
+
+  const moodEntries: MoodEntry[] = [];
+  for (const item of rawMoods) {
+    if (!isPlainObject(item)) continue;
+    const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : null;
+    const timestamp = typeof item.timestamp === 'number' && Number.isFinite(item.timestamp) ? item.timestamp : null;
+    const level = typeof item.level === 'number' && item.level >= 1 && item.level <= 5 ? Math.round(item.level) : null;
+    const intensity =
+      typeof item.intensity === 'number' && item.intensity >= 1 && item.intensity <= 5
+        ? Math.round(item.intensity)
+        : 3;
+
+    if (!id || !timestamp || !level) continue;
+    const dateKey =
+      typeof item.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.dateKey)
+        ? item.dateKey
+        : formatDateKey(timestamp);
+    const note = typeof item.note === 'string' && item.note.trim() ? item.note.trim().slice(0, 240) : undefined;
+    const updatedAt = typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : undefined;
+
+    moodEntries.push({
+      id,
+      timestamp,
+      dateKey,
+      level: level as MoodLevel,
+      intensity,
+      ...(note ? { note } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
+    });
+  }
+
+  const journalEntries: JournalEntry[] = [];
+  for (const item of rawJournals) {
+    if (!isPlainObject(item)) continue;
+    const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : null;
+    const timestamp = typeof item.timestamp === 'number' && Number.isFinite(item.timestamp) ? item.timestamp : null;
+    const prompt = typeof item.prompt === 'string' && item.prompt.trim() ? item.prompt.trim() : undefined;
+    const text = typeof item.text === 'string' && item.text.trim() ? item.text.trim().slice(0, 2000) : undefined;
+    const audioId = typeof item.audioId === 'string' && item.audioId.trim() ? item.audioId.trim() : undefined;
+    const audioDurationSec =
+      typeof item.audioDurationSec === 'number' && Number.isFinite(item.audioDurationSec)
+        ? item.audioDurationSec
+        : undefined;
+    const updatedAt = typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : undefined;
+
+    if (!id || !timestamp || (!text && !prompt && !audioId)) continue;
+
+    journalEntries.push({
+      id,
+      timestamp,
+      ...(prompt ? { prompt } : {}),
+      ...(text ? { text } : {}),
+      ...(audioId ? { audioId } : {}),
+      ...(audioDurationSec !== undefined ? { audioDurationSec } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
+    });
+  }
+
+  const settings = isPlainObject(data.settings)
+    ? (data.settings as Partial<MorarySettings>)
+    : undefined;
+
+  if (moodEntries.length === 0 && journalEntries.length === 0 && !settings) {
+    throw new Error('Não encontrei registros nem ajustes do Morary nesse arquivo.');
+  }
+
+  return { moodEntries, journalEntries, settings };
+}
+
+/**
+ * Mescla registros do backup sem apagar o que já existe localmente (deduplica por ID).
+ */
+export async function importBackupData(
+  parsed: ParsedBackup,
+  options: { applySettings: boolean },
+): Promise<{ addedMoods: number; addedJournals: number; appliedSettings: boolean }> {
+  const [currentMoods, currentJournals, currentSettings] = await Promise.all([
+    getMoodEntries(),
+    getJournalEntries(),
+    getSettings(),
+  ]);
+
+  const existingMoodIds = new Set(currentMoods.map((e) => e.id));
+  const newMoods = parsed.moodEntries.filter((e) => !existingMoodIds.has(e.id));
+  const mergedMoods = [...currentMoods, ...newMoods]
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, 500);
+
+  const existingJournalIds = new Set(currentJournals.map((e) => e.id));
+  const newJournals = parsed.journalEntries.filter((e) => !existingJournalIds.has(e.id));
+  const mergedJournals = [...currentJournals, ...newJournals]
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, 300);
+
+  const payload: Record<string, unknown> = {
+    [STORAGE_KEYS.moodEntries]: mergedMoods,
+    [STORAGE_KEYS.journalEntries]: mergedJournals,
+  };
+
+  let appliedSettings = false;
+  if (options.applySettings && parsed.settings) {
+    const allowedThemes = ['system', 'light', 'dark'];
+    const allowedIntervals = [0, 60, 120, 180];
+    const allowedPatterns = ['4-4-6', '4-4-4-4'];
+    const allowedCycles = [3, 5, 8];
+    const allowedChimes = ['bell', 'kalimba', 'harp', 'bird', 'none'];
+    const s = parsed.settings;
+
+    payload[STORAGE_KEYS.settings] = {
+      ...DEFAULT_SETTINGS,
+      ...currentSettings,
+      ...(s.theme && allowedThemes.includes(s.theme) ? { theme: s.theme } : {}),
+      ...(s.intervalMinutes !== undefined && allowedIntervals.includes(s.intervalMinutes)
+        ? { intervalMinutes: s.intervalMinutes }
+        : {}),
+      ...(typeof s.criticalHoursEnabled === 'boolean'
+        ? { criticalHoursEnabled: s.criticalHoursEnabled }
+        : {}),
+      ...(Array.isArray(s.criticalTimes)
+        ? { criticalTimes: s.criticalTimes.filter((t): t is string => typeof t === 'string') }
+        : {}),
+      ...(typeof s.quietMode === 'boolean' ? { quietMode: s.quietMode } : {}),
+      ...(typeof s.dndStart === 'string' ? { dndStart: s.dndStart } : {}),
+      ...(typeof s.dndEnd === 'string' ? { dndEnd: s.dndEnd } : {}),
+      ...(s.pauseChime && allowedChimes.includes(s.pauseChime)
+        ? { pauseChime: s.pauseChime }
+        : {}),
+      ...(s.breathingPattern && allowedPatterns.includes(s.breathingPattern)
+        ? { breathingPattern: s.breathingPattern }
+        : {}),
+      ...(s.breathingCycles !== undefined && allowedCycles.includes(s.breathingCycles)
+        ? { breathingCycles: s.breathingCycles }
+        : {}),
+      ...(typeof s.breathingSoundEnabled === 'boolean'
+        ? { breathingSoundEnabled: s.breathingSoundEnabled }
+        : {}),
+    };
+    appliedSettings = true;
+  }
+
+  await chrome.storage.local.set(payload);
+  return {
+    addedMoods: newMoods.length,
+    addedJournals: newJournals.length,
+    appliedSettings,
+  };
+}
+
 export async function clearAllData(): Promise<void> {
   await clearAllAudioBlobs().catch(() => {});
   await chrome.storage.local.clear();

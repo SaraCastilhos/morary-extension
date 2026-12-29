@@ -14,5 +14,17 @@ Todos os arquivos abaixo são gravações de campo liberadas em Domínio Públic
    - URL: https://commons.wikimedia.org/wiki/File:Gentle_breeze_and_birds_singing.ogg
    - Licença: Public Domain
 
+3. fireplace.ogg
+   - Origem: File:Dry_grass_burning_in_open_fireplace.ogg (Wikimedia Commons / PDSounds)
+   - URL: https://commons.wikimedia.org/wiki/File:Dry_grass_burning_in_open_fireplace.ogg
+   - Licença: Public Domain
+
+4. ocean.ogg
+   - Origem: Small waves and beach #2 (Joseph Sardin / BigSoundBank — trecho recortado de ~23s sem perda)
+   - URL: https://bigsoundbank.com/detail-1448-small-waves-and-beach-2.html
+   - Licença: CC0 1.0 (Domínio Público)
+
 Os demais presets ("brown" — ruído marrom estéreo verdadeiro — e "harmonic" —
-acorde noturno quente) são sintetizados localmente via Web Audio API.
+acorde noturno quente), os toques curtos de convite de pausa (exceto "bird",
+que usa trecho real de breeze.ogg) e o guia sonoro da respiração são sintetizados
+localmente via Web Audio API.

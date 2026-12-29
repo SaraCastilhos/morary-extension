@@ -67,6 +67,7 @@ export function MoodView() {
   } | null>(null);
   const [lastTrashedId, setLastTrashedId] = useState<string | null>(null);
   const [showTrash, setShowTrash] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(6);
   const undoTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -103,7 +104,10 @@ export function MoodView() {
   );
   const weeklyBars = useMemo(() => buildWeeklyChart(activeEntries), [activeEntries]);
   const insight = useMemo(() => buildGentleInsight(activeEntries), [activeEntries]);
-  const recentEntries = useMemo(() => activeEntries.slice(0, 6), [activeEntries]);
+  const recentEntries = useMemo(
+    () => activeEntries.slice(0, visibleCount),
+    [activeEntries, visibleCount],
+  );
 
   const startEditing = (entry: MoodEntry) => {
     setEditingId(entry.id);
@@ -463,6 +467,28 @@ export function MoodView() {
               </div>
             );
           })}
+
+          {activeEntries.length > visibleCount ? (
+            <button
+              type="button"
+              onClick={() => setVisibleCount((prev) => prev + 10)}
+              className="w-full rounded-full border py-2 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+              style={{ backgroundColor: 'var(--card)' }}
+            >
+              Ver mais registros (+{activeEntries.length - visibleCount})
+            </button>
+          ) : (
+            visibleCount > 6 &&
+            activeEntries.length > 6 && (
+              <button
+                type="button"
+                onClick={() => setVisibleCount(6)}
+                className="w-full rounded-full py-1.5 text-[11px] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+              >
+                Mostrar menos
+              </button>
+            )
+          )}
         </section>
       )}
 

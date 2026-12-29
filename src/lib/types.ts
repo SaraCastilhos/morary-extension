@@ -8,7 +8,17 @@ export type MoodLevel = 1 | 2 | 3 | 4 | 5;
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
-export type SoundPresetId = 'rain' | 'brown' | 'breeze' | 'harmonic';
+export type SoundPresetId =
+  | 'rain'
+  | 'brown'
+  | 'breeze'
+  | 'harmonic'
+  | 'fireplace'
+  | 'ocean';
+
+export type PauseChimeId = 'bell' | 'kalimba' | 'harp' | 'bird' | 'none';
+
+export type BreathingCycles = 3 | 5 | 8;
 
 export type SoundTimerMinutes = 0 | 5 | 15 | 30;
 
@@ -66,7 +76,13 @@ export interface MorarySettings {
   dndStart: string;
   /** Fim do horário de Não Perturbe (HH:mm). */
   dndEnd: string;
+  /** Som curtinho e gentil ao enviar um convite de pausa. */
+  pauseChime: PauseChimeId;
   breathingPattern: BreathingPattern;
+  /** Quantidade de ciclos no exercício de respiração (3, 5 ou 8). */
+  breathingCycles: BreathingCycles;
+  /** Guia sonoro sutil na respiração para fazer de olhos fechados. */
+  breathingSoundEnabled: boolean;
 }
 
 export interface MoraryState {
@@ -76,6 +92,10 @@ export interface MoraryState {
   lastPauseAt: number | null;
   /** Evita disparar o mesmo horário crítico mais de uma vez no mesmo dia. */
   lastCriticalDateBySlot: Record<string, string>;
+  /** Indica se a pessoa já passou pelas boas-vindas iniciais. */
+  onboardingDone: boolean;
+  /** Timestamp em ms até quando os avisos estão em soneca ("Agora não"). */
+  snoozeUntil: number | null;
 }
 
 export interface CompanionMeta {
@@ -139,7 +159,10 @@ export const DEFAULT_SETTINGS: MorarySettings = {
   quietMode: false,
   dndStart: '23:00',
   dndEnd: '08:00',
+  pauseChime: 'bell',
   breathingPattern: '4-4-6',
+  breathingCycles: 3,
+  breathingSoundEnabled: true,
 };
 
 export const DEFAULT_STATE: MoraryState = {
@@ -148,6 +171,8 @@ export const DEFAULT_STATE: MoraryState = {
   pausesCompleted: 0,
   lastPauseAt: null,
   lastCriticalDateBySlot: {},
+  onboardingDone: false,
+  snoozeUntil: null,
 };
 
 export const DEFAULT_SOUND_STATE: SoundState = {
@@ -162,7 +187,10 @@ export const DEFAULT_SOUND_STATE: SoundState = {
 export type RuntimeMessage =
   | { type: 'RESCHEDULE_ALARMS' }
   | { type: 'SET_COMPANION_STATE'; state: CompanionState; autoResetMinutes?: number }
+  | { type: 'SNOOZE_INVITES'; minutes: number }
+  | { type: 'RESUME_INVITES' }
   | { type: 'TEST_INVITE' }
+  | { type: 'PLAY_CHIME'; chime: PauseChimeId }
   | { type: 'OFFSCREEN_READY' }
   | {
       type: 'SOUND_PLAY';
@@ -177,4 +205,10 @@ export type RuntimeMessage =
 export type OffscreenMessage =
   | { target: 'offscreen'; type: 'OFFSCREEN_PLAY'; preset: SoundPresetId; volume: number }
   | { target: 'offscreen'; type: 'OFFSCREEN_STOP' }
-  | { target: 'offscreen'; type: 'OFFSCREEN_VOLUME'; volume: number };
+  | { target: 'offscreen'; type: 'OFFSCREEN_VOLUME'; volume: number }
+  | {
+      target: 'offscreen';
+      type: 'OFFSCREEN_CHIME';
+      chime: Exclude<PauseChimeId, 'none'>;
+      volume: number;
+    };

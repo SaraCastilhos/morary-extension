@@ -1,16 +1,16 @@
-import type { OffscreenMessage, SoundPresetId } from '@/lib/types';
+import type { OffscreenMessage, PauseChimeId, SoundPresetId } from '@/lib/types';
 
 /**
- * Offscreen Document do Morary (Manifest V3) — Motor de Áudio v3 (Híbrido).
+ * Offscreen Document do Morary (Manifest V3) — Motor de Áudio v4 (Híbrido).
  *
- * Cada som agora tem identidade própria e fiel ao que promete:
- * - `rain`     → Gravação real em Domínio Público (`public/sounds/rain.ogg`)
- *                com loop sem emenda (crossfade equal-power de 2,5s).
- * - `breeze`   → Gravação real em Domínio Público (`public/sounds/breeze.ogg`)
- *                — brisa nas árvores com passarinhos suaves ao fundo.
- * - `brown`    → Síntese browniana estéreo verdadeira (grave, profunda e
- *                aveludada — bem distinta da chuva e da brisa).
- * - `harmonic` → Acorde musical quente Fmaj9/sus2 em estéreo com respiração lenta.
+ * - `rain`      → Gravação real em Domínio Público (`public/sounds/rain.ogg`).
+ * - `breeze`    → Gravação real em Domínio Público (`public/sounds/breeze.ogg`)
+ *                 em duas camadas defasadas + vento suave.
+ * - `fireplace` → Gravação real em Domínio Público (`public/sounds/fireplace.ogg`).
+ * - `ocean`     → Gravação real em Domínio Público (`public/sounds/ocean.ogg`).
+ * - `brown`     → Síntese browniana estéreo verdadeira.
+ * - `harmonic`  → Acorde musical quente Fmaj9/sus2 em estéreo.
+ * - Chimes      → Toques curtinhos (~2s) para convite de pausa sem cortar o som ambiente.
  *
  * Todos funcionam 100% offline e continuam tocando com o painel fechado.
  */
@@ -20,6 +20,7 @@ let masterGain: GainNode | null = null;
 let activeCleanup: (() => void) | null = null;
 let currentPreset: SoundPresetId | null = null;
 let stopTimerId: number | null = null;
+let chimeCloseTimerId: number | null = null;
 let playbackToken = 0;
 
 const decodedBufferCache = new Map<string, AudioBuffer>();
@@ -336,6 +337,58 @@ async function buildPresetGraph(
       lfoVol.stop();
       lfoFreq.stop();
     });
+  } else if (preset === 'fireplace') {
+    const buffer = await loadRealSoundBuffer(ctx, 'sounds/fireplace.ogg', 0.16);
+    if (token !== playbackToken || ctx.state === 'closed') return null;
+
+    const src = track(ctx.createBufferSource());
+    src.buffer = buffer;
+    src.loop = true;
+
+    const hp = track(ctx.createBiquadFilter());
+    hp.type = 'highpass';
+    hp.frequency.value = 75;
+
+    const lp = track(ctx.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = 7200;
+
+    const gain = track(ctx.createGain());
+    gain.gain.value = 0.95;
+
+    src.connect(hp);
+    hp.connect(lp);
+    lp.connect(gain);
+    gain.connect(destination);
+
+    src.start();
+    stoppers.push(() => src.stop());
+  } else if (preset === 'ocean') {
+    const buffer = await loadRealSoundBuffer(ctx, 'sounds/ocean.ogg', 0.16);
+    if (token !== playbackToken || ctx.state === 'closed') return null;
+
+    const src = track(ctx.createBufferSource());
+    src.buffer = buffer;
+    src.loop = true;
+
+    const hp = track(ctx.createBiquadFilter());
+    hp.type = 'highpass';
+    hp.frequency.value = 95;
+
+    const lp = track(ctx.createBiquadFilter());
+    lp.type = 'lowpass';
+    lp.frequency.value = 5800;
+
+    const gain = track(ctx.createGain());
+    gain.gain.value = 0.95;
+
+    src.connect(hp);
+    hp.connect(lp);
+    lp.connect(gain);
+    gain.connect(destination);
+
+    src.start();
+    stoppers.push(() => src.stop());
   } else if (preset === 'brown') {
     // Ruído marrom estéreo verdadeiro: bem grave, macio e aveludado
     const src = track(ctx.createBufferSource());
@@ -448,6 +501,10 @@ async function startPlayback(preset: SoundPresetId, volume: number): Promise<voi
     window.clearTimeout(stopTimerId);
     stopTimerId = null;
   }
+  if (chimeCloseTimerId !== null) {
+    window.clearTimeout(chimeCloseTimerId);
+    chimeCloseTimerId = null;
+  }
 
   if (!audioCtx || audioCtx.state === 'closed') {
     audioCtx = new AudioContext();
@@ -530,6 +587,176 @@ function stopWithFadeAndClose(): void {
   }, 1500);
 }
 
+async function playChime(
+  chime: Exclude<PauseChimeId, 'none'>,
+  volume: number,
+): Promise<void> {
+  if (chimeCloseTimerId !== null) {
+    window.clearTimeout(chimeCloseTimerId);
+    chimeCloseTimerId = null;
+  }
+  if (stopTimerId !== null) {
+    window.clearTimeout(stopTimerId);
+    stopTimerId = null;
+  }
+
+  if (!audioCtx || audioCtx.state === 'closed') {
+    audioCtx = new AudioContext();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.0001;
+    masterGain.connect(audioCtx.destination);
+  }
+
+  if (audioCtx.state === 'suspended') {
+    await audioCtx.resume();
+  }
+
+  const ctx = audioCtx;
+  if (ctx.state === 'closed') return;
+
+  // Canal separado do masterGain para nunca interromper um som ambiente ativo
+  const chimeGain = ctx.createGain();
+  chimeGain.gain.value = clampVolume(volume);
+  chimeGain.connect(ctx.destination);
+
+  const now = ctx.currentTime;
+  let durationMs = 2400;
+
+  if (chime === 'bell') {
+    const partials: Array<{ freq: number; amp: number; decay: number }> = [
+      { freq: 528.0, amp: 0.72, decay: 2.2 },
+      { freq: 1056.0, amp: 0.25, decay: 1.5 },
+      { freq: 1584.0, amp: 0.08, decay: 1.0 },
+    ];
+    for (const p of partials) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(p.freq, now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(p.amp, now + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
+      osc.connect(g);
+      g.connect(chimeGain);
+      osc.start(now);
+      osc.stop(now + p.decay + 0.05);
+    }
+    durationMs = 2400;
+  } else if (chime === 'kalimba') {
+    const notes = [587.33, 739.99, 880.0];
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2400;
+    lp.connect(chimeGain);
+
+    notes.forEach((freq, idx) => {
+      const startAt = now + idx * 0.15;
+      const sine = ctx.createOscillator();
+      const tri = ctx.createOscillator();
+      const g = ctx.createGain();
+      const triG = ctx.createGain();
+      sine.type = 'sine';
+      tri.type = 'triangle';
+      sine.frequency.setValueAtTime(freq, startAt);
+      tri.frequency.setValueAtTime(freq, startAt);
+      triG.gain.value = 0.25;
+      g.gain.setValueAtTime(0.0001, startAt);
+      g.gain.linearRampToValueAtTime(0.65, startAt + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.65);
+      sine.connect(g);
+      tri.connect(triG);
+      triG.connect(g);
+      g.connect(lp);
+      sine.start(startAt);
+      tri.start(startAt);
+      sine.stop(startAt + 0.72);
+      tri.stop(startAt + 0.72);
+    });
+    durationMs = 1500;
+  } else if (chime === 'harp') {
+    const notes = [349.23, 440.0, 523.25, 783.99];
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2200;
+    lp.connect(chimeGain);
+
+    notes.forEach((freq, idx) => {
+      const startAt = now + idx * 0.11;
+      const sine = ctx.createOscillator();
+      const tri = ctx.createOscillator();
+      const g = ctx.createGain();
+      const triG = ctx.createGain();
+      sine.type = 'sine';
+      tri.type = 'triangle';
+      sine.frequency.setValueAtTime(freq, startAt);
+      tri.frequency.setValueAtTime(freq, startAt);
+      triG.gain.value = 0.28;
+      g.gain.setValueAtTime(0.0001, startAt);
+      g.gain.linearRampToValueAtTime(0.45, startAt + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, startAt + 1.4);
+      sine.connect(g);
+      tri.connect(triG);
+      triG.connect(g);
+      g.connect(lp);
+      sine.start(startAt);
+      tri.start(startAt);
+      sine.stop(startAt + 1.48);
+      tri.stop(startAt + 1.48);
+    });
+    durationMs = 2100;
+  } else if (chime === 'bird') {
+    const buffer = await loadRealSoundBuffer(ctx, 'sounds/breeze.ogg', 0.22);
+    if (!audioCtx || audioCtx.state === 'closed') return;
+    const t0 = audioCtx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 950;
+    hp.Q.value = 0.7;
+
+    const presence = ctx.createBiquadFilter();
+    presence.type = 'peaking';
+    presence.frequency.value = 3200;
+    presence.Q.value = 0.85;
+    presence.gain.value = 4.0;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 6800;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(1.4, t0 + 0.15);
+    env.gain.setValueAtTime(1.4, t0 + 1.75);
+    env.gain.linearRampToValueAtTime(0.0001, t0 + 2.2);
+
+    src.connect(hp);
+    hp.connect(presence);
+    presence.connect(lp);
+    lp.connect(env);
+    env.connect(chimeGain);
+
+    src.start(t0, Math.min(0.2, Math.max(0, buffer.duration - 2.3)), 2.2);
+    durationMs = 2500;
+  }
+
+  // Fecha o offscreen automaticamente se não houver som ambiente tocando
+  if (!activeCleanup && currentPreset === null) {
+    chimeCloseTimerId = window.setTimeout(() => {
+      chimeCloseTimerId = null;
+      if (!activeCleanup && currentPreset === null) {
+        if (audioCtx && audioCtx.state !== 'closed') {
+          void audioCtx.close().finally(() => window.close());
+        } else {
+          window.close();
+        }
+      }
+    }, durationMs + 700);
+  }
+}
+
 chrome.runtime.onMessage.addListener((message: unknown) => {
   if (!message || typeof message !== 'object') return;
   const msg = message as OffscreenMessage;
@@ -541,6 +768,8 @@ chrome.runtime.onMessage.addListener((message: unknown) => {
     setVolume(msg.volume);
   } else if (msg.type === 'OFFSCREEN_STOP') {
     stopWithFadeAndClose();
+  } else if (msg.type === 'OFFSCREEN_CHIME') {
+    void playChime(msg.chime, msg.volume);
   }
 });
 

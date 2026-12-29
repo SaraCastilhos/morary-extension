@@ -1,4 +1,4 @@
-import type { SoundPresetId } from '@/lib/types';
+import type { PauseChimeId, SoundPresetId } from '@/lib/types';
 
 /** Perguntas gentis e opcionais para ajudar quando dá branco na hora de escrever. */
 export const JOURNAL_PROMPTS: string[] = [
@@ -44,4 +44,30 @@ export const SOUND_PRESETS: SoundPresetMeta[] = [
     title: 'Fundo noturno',
     description: 'Acorde musical suave e quentinho para o fim do dia.',
   },
+  {
+    id: 'fireplace',
+    emoji: '🔥',
+    title: 'Lareira aconchegante',
+    description: 'Crepitar real de fogo suave para aquecer o ambiente.',
+  },
+  {
+    id: 'ocean',
+    emoji: '🌊',
+    title: 'Ondas calmas',
+    description: 'Gravação real do mar indo e vindo devagar.',
+  },
+];
+
+export interface PauseChimeMeta {
+  id: PauseChimeId;
+  label: string;
+  description: string;
+}
+
+export const PAUSE_CHIMES: PauseChimeMeta[] = [
+  { id: 'bell', label: 'Sino suave', description: 'Tigela cristalina e calma' },
+  { id: 'kalimba', label: 'Kalimba', description: 'Três notas leves de madeira' },
+  { id: 'harp', label: 'Harpa', description: 'Acorde quentinho e curto' },
+  { id: 'bird', label: 'Pássaro', description: 'Canto real e delicado' },
+  { id: 'none', label: 'Sem som', description: 'Apenas aviso visual' },
 ];

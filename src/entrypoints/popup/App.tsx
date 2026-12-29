@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Moon, PanelRightOpen, Sparkles, Sun, Volume2 } from 'lucide-react';
+import { Moon, PanelRightOpen, Play, Sparkles, Sun, Volume2 } from 'lucide-react';
 import { CompanionAvatar } from '@/components/CompanionAvatar';
+import { OnboardingView } from '@/components/OnboardingView';
 import { SOUND_PRESETS } from '@/data/journalPrompts';
 import {
   addMoodEntry,
   getMoraryState,
+  getSettings,
   getSoundState,
   sendRuntimeMessage,
   STORAGE_KEYS,
@@ -13,9 +15,10 @@ import { useTheme } from '@/lib/theme';
 import {
   COMPANION_META,
   DEFAULT_SOUND_STATE,
+  DEFAULT_STATE,
   MOOD_OPTIONS,
-  type CompanionState,
   type MoodLevel,
+  type MorarySettings,
   type MoraryState,
   type SoundState,
 } from '@/lib/types';
@@ -26,17 +29,26 @@ import {
  */
 export default function App() {
   const { effectiveTheme, toggleTheme } = useTheme();
-  const [companionState, setCompanionState] = useState<CompanionState>('neutral');
+  const [loaded, setLoaded] = useState(false);
+  const [moraryState, setMoraryState] = useState<MoraryState>({
+    ...DEFAULT_STATE,
+    companionUpdatedAt: Date.now(),
+  });
+  const [quietMode, setQuietMode] = useState(false);
   const [soundState, setSoundState] = useState<SoundState>(DEFAULT_SOUND_STATE);
   const [currentWindowId, setCurrentWindowId] = useState<number | null>(null);
   const [selectedMood, setSelectedMood] = useState<MoodLevel | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
-    void getMoraryState().then((state) => {
-      setCompanionState(state.companionState);
-    });
-    void getSoundState().then(setSoundState);
+    void Promise.all([getMoraryState(), getSoundState(), getSettings()]).then(
+      ([state, sound, settings]) => {
+        setMoraryState(state);
+        setSoundState(sound);
+        setQuietMode(settings.quietMode);
+        setLoaded(true);
+      },
+    );
 
     void chrome.windows.getCurrent().then((win) => {
       if (win.id !== undefined) {
@@ -50,10 +62,15 @@ export default function App() {
     ) => {
       if (areaName !== 'local') return;
       if (changes[STORAGE_KEYS.state]?.newValue) {
-        setCompanionState((changes[STORAGE_KEYS.state].newValue as MoraryState).companionState);
+        setMoraryState(changes[STORAGE_KEYS.state].newValue as MoraryState);
       }
       if (changes[STORAGE_KEYS.soundState]?.newValue) {
         setSoundState(changes[STORAGE_KEYS.soundState].newValue as SoundState);
+      }
+      if (changes[STORAGE_KEYS.settings]?.newValue) {
+        setQuietMode(
+          Boolean((changes[STORAGE_KEYS.settings].newValue as MorarySettings).quietMode),
+        );
       }
     };
 
@@ -61,8 +78,14 @@ export default function App() {
     return () => chrome.storage.onChanged.removeListener(handleStorageChange);
   }, []);
 
+  const companionState = moraryState.companionState;
   const meta = COMPANION_META[companionState];
-  const playingPreset = SOUND_PRESETS.find((p) => p.id === soundState.preset);
+  const activePreset =
+    SOUND_PRESETS.find((p) => p.id === soundState.preset) ?? SOUND_PRESETS[0];
+  const isSnoozed =
+    !quietMode &&
+    moraryState.snoozeUntil !== null &&
+    moraryState.snoozeUntil > Date.now();
 
   const handleOpenSidePanel = () => {
     if (currentWindowId !== null && chrome.sidePanel?.open) {
@@ -83,7 +106,7 @@ export default function App() {
   const handleQuickMood = async (level: MoodLevel) => {
     setSelectedMood(level);
     await addMoodEntry({ level, intensity: 3 });
-    setCompanionState('relaxed');
+    setMoraryState((prev) => ({ ...prev, companionState: 'relaxed' }));
     setFeedback('Salvo por aqui. Obrigado por olhar para você.');
     await sendRuntimeMessage({
       type: 'SET_COMPANION_STATE',
@@ -93,14 +116,61 @@ export default function App() {
   };
 
   const handleLater = async () => {
-    setCompanionState('silent');
-    setFeedback('Tudo bem. Sempre existe o depois.');
+    const snoozeUntil = Date.now() + 120 * 60 * 1000;
+    setMoraryState((prev) => ({ ...prev, companionState: 'silent', snoozeUntil }));
+    setFeedback('Tudo bem. Avisos pausados por 2h.');
     await sendRuntimeMessage({
-      type: 'SET_COMPANION_STATE',
-      state: 'silent',
-      autoResetMinutes: 120,
+      type: 'SNOOZE_INVITES',
+      minutes: 120,
     });
   };
+
+  const handleResumeInvites = async () => {
+    setMoraryState((prev) => ({ ...prev, companionState: 'neutral', snoozeUntil: null }));
+    setFeedback('Avisos retomados no seu ritmo.');
+    await sendRuntimeMessage({ type: 'RESUME_INVITES' });
+  };
+
+  const handleToggleQuickSound = async () => {
+    if (soundState.isPlaying) {
+      setSoundState((prev) => ({ ...prev, isPlaying: false, timerEndsAt: null }));
+      await sendRuntimeMessage({ type: 'SOUND_STOP' });
+      return;
+    }
+
+    setSoundState((prev) => ({
+      ...prev,
+      isPlaying: true,
+      timerEndsAt:
+        prev.timerMinutes > 0 ? Date.now() + prev.timerMinutes * 60 * 1000 : null,
+    }));
+    await sendRuntimeMessage({
+      type: 'SOUND_PLAY',
+      preset: soundState.preset,
+      volume: soundState.volume,
+      timerMinutes: soundState.timerMinutes,
+    });
+  };
+
+  if (!loaded) {
+    return (
+      <main
+        className="h-[400px] w-[340px]"
+        style={{ background: 'var(--surface-gradient)' }}
+      />
+    );
+  }
+
+  if (!moraryState.onboardingDone) {
+    return (
+      <OnboardingView
+        compact
+        onComplete={() =>
+          setMoraryState((prev) => ({ ...prev, onboardingDone: true }))
+        }
+      />
+    );
+  }
 
   return (
     <main
@@ -164,25 +234,31 @@ export default function App() {
         </p>
       </div>
 
-      {/* Faixa rápida caso um som relaxante esteja tocando */}
-      {soundState.isPlaying && playingPreset && (
-        <div
-          className="mt-3 flex items-center justify-between gap-2 rounded-full border px-3 py-1.5 text-[11px]"
-          style={{ backgroundColor: 'var(--tint-sage)', borderColor: 'var(--primary)' }}
+      {/* Barra discreta do último som usado (play/pause rápido em 1 clique) */}
+      <div
+        className="mt-3 flex items-center justify-between gap-2 rounded-full border px-3 py-1.5 text-[11px] transition-colors"
+        style={{
+          backgroundColor: soundState.isPlaying ? 'var(--tint-sage)' : 'var(--card)',
+          borderColor: soundState.isPlaying ? 'var(--primary)' : 'var(--border)',
+        }}
+      >
+        <span className="inline-flex min-w-0 items-center gap-1.5 text-[var(--foreground)]">
+          {soundState.isPlaying ? (
+            <Volume2 className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
+          ) : (
+            <span className="shrink-0 leading-none">{activePreset.emoji}</span>
+          )}
+          <span className="truncate">{activePreset.title}</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => void handleToggleQuickSound()}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium text-[var(--sage-deep)] hover:underline"
         >
-          <span className="inline-flex items-center gap-1.5 text-[var(--foreground)]">
-            <Volume2 className="h-3.5 w-3.5 text-[var(--primary)]" />
-            <span>{playingPreset.title}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => void sendRuntimeMessage({ type: 'SOUND_STOP' })}
-            className="rounded-full px-2 py-0.5 text-[10px] font-medium text-[var(--sage-deep)] hover:underline"
-          >
-            Pausar
-          </button>
-        </div>
-      )}
+          {!soundState.isPlaying && <Play className="h-2.5 w-2.5" />}
+          <span>{soundState.isPlaying ? 'Pausar' : 'Tocar'}</span>
+        </button>
+      </div>
 
       {/* Check-in rápido de humor */}
       <section
@@ -239,13 +315,26 @@ export default function App() {
           <span>Abrir espaço de pausa</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => void handleLater()}
-          className="w-full rounded-full py-1.5 text-xs text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-        >
-          Agora não (depois)
-        </button>
+        {isSnoozed ? (
+          <div className="flex items-center justify-between gap-2 px-1 py-1 text-[11px] text-[var(--muted-foreground)]">
+            <span>Avisos pausados por agora</span>
+            <button
+              type="button"
+              onClick={() => void handleResumeInvites()}
+              className="font-medium text-[var(--sage-deep)] hover:underline"
+            >
+              Retomar avisos agora
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => void handleLater()}
+            className="w-full rounded-full py-1.5 text-xs text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+          >
+            Agora não (depois)
+          </button>
+        )}
       </div>
 
       {/* Dica de atalho */}

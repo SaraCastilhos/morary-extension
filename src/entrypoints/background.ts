@@ -10,6 +10,7 @@ import {
 import type {
   CompanionState,
   OffscreenMessage,
+  PauseChimeId,
   RuntimeMessage,
   SoundPresetId,
   SoundTimerMinutes,
@@ -32,6 +33,7 @@ const NOTIFICATION_ID = 'morary-gentle-invite';
 const OFFSCREEN_PATH = 'offscreen.html';
 
 let creatingOffscreen: Promise<void> | null = null;
+let pendingChime: { chime: Exclude<PauseChimeId, 'none'>; volume: number } | null = null;
 
 function parseMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(':').map((n) => Number(n));
@@ -153,14 +155,36 @@ async function setCompanionState(
   }
 }
 
+async function handleSnoozeInvites(minutes: number): Promise<void> {
+  const safeMinutes = Math.max(1, Math.round(minutes));
+  await saveMoraryState({
+    snoozeUntil: Date.now() + safeMinutes * 60 * 1000,
+  });
+  await setCompanionState('silent', safeMinutes);
+}
+
+async function handleResumeInvites(): Promise<void> {
+  await chrome.alarms.clear(ALARM_STATE_RESET);
+  await saveMoraryState({ snoozeUntil: null });
+  await setCompanionState('neutral');
+}
+
 async function triggerGentleInvite(reason: 'interval' | 'critical' | 'test'): Promise<void> {
   const settings = await getSettings();
 
   if (reason !== 'test') {
     if (settings.quietMode) return;
     if (isInDndWindow(new Date(), settings.dndStart, settings.dndEnd)) return;
+    const state = await getMoraryState();
+    if (
+      state.companionState === 'silent' ||
+      (state.snoozeUntil !== null && Date.now() < state.snoozeUntil)
+    ) {
+      return;
+    }
   }
 
+  await saveMoraryState({ snoozeUntil: null });
   await setCompanionState('invite', 90);
 
   const message = pickRandom(INVITE_MESSAGES[reason]);
@@ -170,11 +194,14 @@ async function triggerGentleInvite(reason: 'interval' | 'critical' | 'test'): Pr
     title: 'Morary · Um momento para você',
     message,
     priority: 0,
+    silent: true,
     buttons: [
       { title: 'Fazer uma pausa' },
       { title: 'Agora não (depois)' },
     ],
   });
+
+  await playGentleChime(settings.pauseChime);
 }
 
 async function checkCriticalHours(): Promise<void> {
@@ -264,6 +291,33 @@ async function sendToOffscreen(message: OffscreenMessage): Promise<void> {
   }
 }
 
+async function playGentleChime(chime: PauseChimeId): Promise<void> {
+  if (chime === 'none') return;
+
+  const offscreenUrl = chrome.runtime.getURL(OFFSCREEN_PATH);
+  const existingContexts = await chrome.runtime.getContexts({
+    contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+    documentUrls: [offscreenUrl],
+  });
+
+  const payload: OffscreenMessage = {
+    target: 'offscreen',
+    type: 'OFFSCREEN_CHIME',
+    chime,
+    volume: 0.36,
+  };
+
+  if (existingContexts.length > 0) {
+    pendingChime = null;
+    await sendToOffscreen(payload);
+    return;
+  }
+
+  // Offscreen será criado agora: guarda o toque para tocar uma única vez no OFFSCREEN_READY
+  pendingChime = { chime, volume: 0.36 };
+  await ensureOffscreenDocument();
+}
+
 async function handleSoundPlay(
   preset: SoundPresetId,
   volume: number,
@@ -334,6 +388,7 @@ export default defineBackground(() => {
     } else if (alarm.name === ALARM_STATE_RESET) {
       void (async () => {
         const settings = await getSettings();
+        await saveMoraryState({ snoozeUntil: null });
         if (!settings.quietMode) {
           await setCompanionState('neutral');
         }
@@ -346,17 +401,17 @@ export default defineBackground(() => {
     void chrome.notifications.clear(NOTIFICATION_ID);
 
     if (buttonIndex === 0) {
-      void setCompanionState('neutral');
+      void handleResumeInvites();
       void openPauseSurface();
     } else if (buttonIndex === 1) {
-      void setCompanionState('silent', 120);
+      void handleSnoozeInvites(120);
     }
   });
 
   chrome.notifications.onClicked.addListener((notificationId) => {
     if (notificationId !== NOTIFICATION_ID) return;
     void chrome.notifications.clear(NOTIFICATION_ID);
-    void setCompanionState('neutral');
+    void handleResumeInvites();
     void openPauseSurface();
   });
 
@@ -384,8 +439,14 @@ export default defineBackground(() => {
       void rescheduleAlarms();
     } else if (msg.type === 'SET_COMPANION_STATE') {
       void setCompanionState(msg.state, msg.autoResetMinutes);
+    } else if (msg.type === 'SNOOZE_INVITES') {
+      void handleSnoozeInvites(msg.minutes);
+    } else if (msg.type === 'RESUME_INVITES') {
+      void handleResumeInvites();
     } else if (msg.type === 'TEST_INVITE') {
       void triggerGentleInvite('test');
+    } else if (msg.type === 'PLAY_CHIME') {
+      void playGentleChime(msg.chime);
     } else if (msg.type === 'OFFSCREEN_READY') {
       void (async () => {
         const soundState = await getSoundState();
@@ -395,6 +456,16 @@ export default defineBackground(() => {
             type: 'OFFSCREEN_PLAY',
             preset: soundState.preset,
             volume: soundState.volume,
+          });
+        }
+        if (pendingChime) {
+          const chimeToPlay = pendingChime;
+          pendingChime = null;
+          await sendToOffscreen({
+            target: 'offscreen',
+            type: 'OFFSCREEN_CHIME',
+            chime: chimeToPlay.chime,
+            volume: chimeToPlay.volume,
           });
         }
       })();

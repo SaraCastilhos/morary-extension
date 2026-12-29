@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Pause, Play, RefreshCw, RotateCcw } from 'lucide-react';
+import {
+  CheckCircle2,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { CompanionAvatar } from '@/components/CompanionAvatar';
 import { pickRandom, REFLECTIONS } from '@/data/reflections';
+import { BreathingSoundCue, type BreathingCuePhase } from '@/lib/breathingAudio';
 import {
   getMoraryState,
   getSettings,
@@ -9,11 +18,16 @@ import {
   saveSettings,
   sendRuntimeMessage,
 } from '@/lib/storage';
-import type { BreathingPattern, CompanionState } from '@/lib/types';
+import type {
+  BreathingCycles,
+  BreathingPattern,
+  CompanionState,
+} from '@/lib/types';
 
 interface Phase {
   label: string;
   hint: string;
+  cue: BreathingCuePhase;
   seconds: number;
   targetScale: number;
 }
@@ -28,9 +42,9 @@ const PATTERNS: Record<
     explanation:
       'Soltar o ar por mais tempo (6s) sinaliza ao corpo para desacelerar e aliviar a tensão.',
     phases: [
-      { label: 'Inspire', hint: 'Pelo nariz, sem forçar', seconds: 4, targetScale: 1.24 },
-      { label: 'Segure', hint: 'Acolha o ar com leveza', seconds: 4, targetScale: 1.24 },
-      { label: 'Solte', hint: 'Devagar, relaxando os ombros', seconds: 6, targetScale: 0.92 },
+      { label: 'Inspire', hint: 'Pelo nariz, sem forçar', cue: 'inhale', seconds: 4, targetScale: 1.24 },
+      { label: 'Segure', hint: 'Acolha o ar com leveza', cue: 'hold', seconds: 4, targetScale: 1.24 },
+      { label: 'Solte', hint: 'Devagar, relaxando os ombros', cue: 'exhale', seconds: 6, targetScale: 0.92 },
     ],
   },
   '4-4-4-4': {
@@ -39,15 +53,19 @@ const PATTERNS: Record<
     explanation:
       'Quatro tempos iguais (4s) trazem ritmo estável, presença e clareza mental.',
     phases: [
-      { label: 'Inspire', hint: 'Encha o peito suavemente', seconds: 4, targetScale: 1.22 },
-      { label: 'Segure', hint: 'Pausa serena', seconds: 4, targetScale: 1.22 },
-      { label: 'Solte', hint: 'Esvazie devagar', seconds: 4, targetScale: 0.92 },
-      { label: 'Descanse', hint: 'Silêncio antes de recomeçar', seconds: 4, targetScale: 0.92 },
+      { label: 'Inspire', hint: 'Encha o peito suavemente', cue: 'inhale', seconds: 4, targetScale: 1.22 },
+      { label: 'Segure', hint: 'Pausa serena', cue: 'hold', seconds: 4, targetScale: 1.22 },
+      { label: 'Solte', hint: 'Esvazie devagar', cue: 'exhale', seconds: 4, targetScale: 0.92 },
+      { label: 'Descanse', hint: 'Silêncio antes de recomeçar', cue: 'rest', seconds: 4, targetScale: 0.92 },
     ],
   },
 };
 
-const TOTAL_CYCLES = 3;
+const CYCLE_OPTIONS: Array<{ value: BreathingCycles; label: string; approx: string }> = [
+  { value: 3, label: 'Curta', approx: '~45s' },
+  { value: 5, label: 'Média', approx: '~1m15' },
+  { value: 8, label: 'Longa', approx: '~2 min' },
+];
 
 interface BreathingViewProps {
   companionState: CompanionState;
@@ -56,6 +74,8 @@ interface BreathingViewProps {
 
 export function BreathingView({ companionState, onGoToMood }: BreathingViewProps) {
   const [pattern, setPattern] = useState<BreathingPattern>('4-4-6');
+  const [totalCycles, setTotalCycles] = useState<BreathingCycles>(3);
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [cycle, setCycle] = useState(1);
@@ -66,12 +86,25 @@ export function BreathingView({ companionState, onGoToMood }: BreathingViewProps
   const phases = useMemo(() => PATTERNS[pattern].phases, [pattern]);
   const currentPhase = phases[phaseIndex];
   const timerRef = useRef<number | null>(null);
+  const soundRef = useRef<BreathingSoundCue | null>(null);
+  const soundEnabledRef = useRef(true);
 
   useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    soundRef.current = new BreathingSoundCue();
     void getSettings().then((settings) => {
       setPattern(settings.breathingPattern);
+      setTotalCycles(settings.breathingCycles ?? 3);
+      setSoundEnabled(settings.breathingSoundEnabled ?? true);
       setSecondsLeft(PATTERNS[settings.breathingPattern].phases[0].seconds);
     });
+    return () => {
+      soundRef.current?.dispose();
+      soundRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -90,18 +123,27 @@ export function BreathingView({ companionState, onGoToMood }: BreathingViewProps
         const nextPhaseIdx = phaseIndex + 1;
         if (nextPhaseIdx < phases.length) {
           setPhaseIndex(nextPhaseIdx);
+          if (soundEnabledRef.current) {
+            soundRef.current?.playPhase(phases[nextPhaseIdx].cue);
+          }
           return phases[nextPhaseIdx].seconds;
         }
 
-        if (cycle < TOTAL_CYCLES) {
+        if (cycle < totalCycles) {
           setCycle((c) => c + 1);
           setPhaseIndex(0);
+          if (soundEnabledRef.current) {
+            soundRef.current?.playPhase(phases[0].cue);
+          }
           return phases[0].seconds;
         }
 
-        // Fim dos 3 ciclos: celebração gentil e estado "Relaxado"
+        // Fim dos ciclos: celebração gentil, sino suave e estado "Mais leve"
         setIsRunning(false);
         setCompleted(true);
+        if (soundEnabledRef.current) {
+          soundRef.current?.playComplete();
+        }
         void (async () => {
           const state = await getMoraryState();
           await saveMoraryState({
@@ -127,7 +169,7 @@ export function BreathingView({ companionState, onGoToMood }: BreathingViewProps
         timerRef.current = null;
       }
     };
-  }, [isRunning, phaseIndex, cycle, phases]);
+  }, [isRunning, phaseIndex, cycle, phases, totalCycles]);
 
   const handleSelectPattern = async (next: BreathingPattern) => {
     setIsRunning(false);
@@ -141,13 +183,39 @@ export function BreathingView({ companionState, onGoToMood }: BreathingViewProps
     await saveSettings({ ...current, breathingPattern: next });
   };
 
+  const handleSelectCycles = async (next: BreathingCycles) => {
+    setIsRunning(false);
+    setCompleted(false);
+    setTotalCycles(next);
+    setCycle(1);
+    setPhaseIndex(0);
+    setSecondsLeft(phases[0].seconds);
+
+    const current = await getSettings();
+    await saveSettings({ ...current, breathingCycles: next });
+  };
+
+  const handleToggleSound = async () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    const current = await getSettings();
+    await saveSettings({ ...current, breathingSoundEnabled: next });
+  };
+
   const handleStartOrToggle = () => {
     if (completed) {
       handleReset();
       setIsRunning(true);
+      if (soundEnabledRef.current) {
+        soundRef.current?.playPhase(phases[0].cue);
+      }
       return;
     }
-    setIsRunning((prev) => !prev);
+    const willRun = !isRunning;
+    setIsRunning(willRun);
+    if (willRun && soundEnabledRef.current) {
+      soundRef.current?.playPhase(phases[phaseIndex].cue);
+    }
   };
 
   const handleReset = () => {
@@ -187,6 +255,55 @@ export function BreathingView({ companionState, onGoToMood }: BreathingViewProps
               </button>
             );
           })}
+        </div>
+
+        {/* Seletor de duração + guia sonoro para fazer de olhos fechados */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            {CYCLE_OPTIONS.map((option) => {
+              const active = totalCycles === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => void handleSelectCycles(option.value)}
+                  className="rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all"
+                  style={{
+                    backgroundColor: active ? 'var(--primary)' : 'var(--card)',
+                    color: active ? 'var(--primary-foreground)' : 'var(--muted-foreground)',
+                    borderColor: active ? 'var(--primary)' : 'var(--border)',
+                  }}
+                >
+                  {option.label}{' '}
+                  <span className="opacity-80">{option.approx}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleToggleSound()}
+            aria-pressed={soundEnabled}
+            title={
+              soundEnabled
+                ? 'Silenciar guia sonoro'
+                : 'Ativar guia sonoro para olhos fechados'
+            }
+            className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors"
+            style={{
+              backgroundColor: soundEnabled ? 'var(--tint-sage)' : 'var(--card)',
+              borderColor: soundEnabled ? 'var(--primary)' : 'var(--border)',
+              color: soundEnabled ? 'var(--primary)' : 'var(--muted-foreground)',
+            }}
+          >
+            {soundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
+            )}
+            <span>{soundEnabled ? 'Guia ativo' : 'Sem som'}</span>
+          </button>
         </div>
 
         {/* Explicação do ritmo escolhido e sequência visual das fases */}
@@ -298,10 +415,10 @@ export function BreathingView({ companionState, onGoToMood }: BreathingViewProps
             </div>
             <p className="mt-1 text-xs text-[var(--muted-foreground)]">
               {isRunning
-                ? `${currentPhase.hint} · Ciclo ${cycle} de ${TOTAL_CYCLES}`
-                : `${TOTAL_CYCLES} ciclos tranquilos · cerca de ${
+                ? `${currentPhase.hint} · Ciclo ${cycle} de ${totalCycles}`
+                : `${totalCycles} ciclos tranquilos · cerca de ${
                     Math.round(
-                      (phases.reduce((sum, p) => sum + p.seconds, 0) * TOTAL_CYCLES) / 10,
+                      (phases.reduce((sum, p) => sum + p.seconds, 0) * totalCycles) / 10,
                     ) * 10
                   } segundos`}
             </p>

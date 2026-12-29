@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Download,
   Mic,
   Pause,
   Pencil,
@@ -57,7 +58,23 @@ function truncatePreview(text: string, maxLength = 100): string {
   return `${normalized.slice(0, maxLength).trimEnd()}…`;
 }
 
-function AudioEntryPlayer({ audioId, durationSec }: { audioId: string; durationSec?: number }) {
+function extensionFromMime(mimeType: string): string {
+  const lower = mimeType.toLowerCase();
+  if (lower.includes('ogg')) return 'ogg';
+  if (lower.includes('mp4') || lower.includes('m4a')) return 'm4a';
+  if (lower.includes('mpeg')) return 'mp3';
+  return 'webm';
+}
+
+function AudioEntryPlayer({
+  audioId,
+  durationSec,
+  timestamp,
+}: {
+  audioId: string;
+  durationSec?: number;
+  timestamp: number;
+}) {
   const [playing, setPlaying] = useState(false);
   const [missingAudio, setMissingAudio] = useState(false);
   const urlRef = useRef<string | null>(null);
@@ -106,6 +123,27 @@ function AudioEntryPlayer({ audioId, durationSec }: { audioId: string; durationS
     setPlaying(true);
   };
 
+  const handleDownload = async () => {
+    const blob = await getAudioBlob(audioId);
+    if (!blob) {
+      setMissingAudio(true);
+      return;
+    }
+    const d = new Date(timestamp);
+    const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate(),
+    ).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(
+      d.getMinutes(),
+    ).padStart(2, '0')}`;
+    const ext = extensionFromMime(blob.type);
+    const tempUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = tempUrl;
+    link.download = `morary-audio-${stamp}.${ext}`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(tempUrl), 1000);
+  };
+
   if (missingAudio) {
     return (
       <p className="mt-2 text-[11px] text-[var(--muted-foreground)]">
@@ -115,24 +153,37 @@ function AudioEntryPlayer({ audioId, durationSec }: { audioId: string; durationS
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => void handleToggle()}
-      className="mt-2 inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors hover:bg-[var(--muted)]"
-      style={{ backgroundColor: 'var(--background)' }}
-    >
-      {playing ? (
-        <Pause className="h-3.5 w-3.5 text-[var(--primary)]" />
-      ) : (
-        <Play className="h-3.5 w-3.5 text-[var(--primary)]" />
-      )}
-      <span>{playing ? 'Pausar áudio' : 'Ouvir áudio'}</span>
-      {durationSec !== undefined && (
-        <span className="font-mono text-[10px] text-[var(--muted-foreground)]">
-          {formatSeconds(durationSec)}
-        </span>
-      )}
-    </button>
+    <div className="mt-2 flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() => void handleToggle()}
+        className="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors hover:bg-[var(--muted)]"
+        style={{ backgroundColor: 'var(--background)' }}
+      >
+        {playing ? (
+          <Pause className="h-3.5 w-3.5 text-[var(--primary)]" />
+        ) : (
+          <Play className="h-3.5 w-3.5 text-[var(--primary)]" />
+        )}
+        <span>{playing ? 'Pausar áudio' : 'Ouvir áudio'}</span>
+        {durationSec !== undefined && (
+          <span className="font-mono text-[10px] text-[var(--muted-foreground)]">
+            {formatSeconds(durationSec)}
+          </span>
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => void handleDownload()}
+        title="Baixar áudio"
+        aria-label="Baixar áudio"
+        className="flex h-7 w-7 items-center justify-center rounded-full border text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+        style={{ backgroundColor: 'var(--background)' }}
+      >
+        <Download className="h-3.5 w-3.5" />
+      </button>
+    </div>
   );
 }
 
@@ -624,6 +675,7 @@ export function JournalView() {
                   <AudioEntryPlayer
                     audioId={entry.audioId}
                     durationSec={entry.audioDurationSec}
+                    timestamp={entry.timestamp}
                   />
                 )}
               </article>
@@ -690,6 +742,7 @@ export function JournalView() {
                     <AudioEntryPlayer
                       audioId={entry.audioId}
                       durationSec={entry.audioDurationSec}
+                      timestamp={entry.timestamp}
                     />
                   )}
                   <div className="mt-3 flex gap-2">
