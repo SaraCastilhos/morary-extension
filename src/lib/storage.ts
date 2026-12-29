@@ -145,7 +145,99 @@ export async function addJournalEntry(input: {
   return entry;
 }
 
-export async function deleteJournalEntry(entry: JournalEntry): Promise<void> {
+export async function updateJournalEntryText(
+  entryId: string,
+  text: string,
+): Promise<void> {
+  const trimmed = text.trim();
+  if (!trimmed) return;
+  const entries = await getJournalEntries();
+  const updatedAt = Date.now();
+  const next = entries.map((item) =>
+    item.id === entryId ? { ...item, text: trimmed, updatedAt } : item,
+  );
+  await chrome.storage.local.set({ [STORAGE_KEYS.journalEntries]: next });
+}
+
+export async function updateMoodEntryNote(
+  entryId: string,
+  note: string,
+): Promise<void> {
+  const trimmed = note.trim();
+  const entries = await getMoodEntries();
+  const updatedAt = Date.now();
+  const next = entries.map((item) => {
+    if (item.id !== entryId) return item;
+    if (trimmed) {
+      return { ...item, note: trimmed, updatedAt };
+    }
+    const { note: _removed, ...rest } = item;
+    return { ...rest, updatedAt };
+  });
+  await chrome.storage.local.set({ [STORAGE_KEYS.moodEntries]: next });
+}
+
+export async function moveMoodEntryToTrash(entryId: string): Promise<void> {
+  const entries = await getMoodEntries();
+  const deletedAt = Date.now();
+  const next = entries.map((item) =>
+    item.id === entryId ? { ...item, deletedAt } : item,
+  );
+  await chrome.storage.local.set({ [STORAGE_KEYS.moodEntries]: next });
+}
+
+export async function restoreMoodEntry(entryId: string): Promise<void> {
+  const entries = await getMoodEntries();
+  const next = entries.map((item) => {
+    if (item.id !== entryId) return item;
+    const { deletedAt: _removed, ...rest } = item;
+    return rest;
+  });
+  await chrome.storage.local.set({ [STORAGE_KEYS.moodEntries]: next });
+}
+
+export async function permanentlyDeleteMoodEntry(entryId: string): Promise<void> {
+  const entries = await getMoodEntries();
+  const next = entries.filter((item) => item.id !== entryId);
+  await chrome.storage.local.set({ [STORAGE_KEYS.moodEntries]: next });
+}
+
+export async function purgeExpiredMoodTrashEntries(): Promise<MoodEntry[]> {
+  const entries = await getMoodEntries();
+  const now = Date.now();
+  const surviving = entries.filter(
+    (entry) => entry.deletedAt === undefined || now - entry.deletedAt < TRASH_RETENTION_MS,
+  );
+
+  if (surviving.length === entries.length) return entries;
+
+  await chrome.storage.local.set({ [STORAGE_KEYS.moodEntries]: surviving });
+  return surviving;
+}
+
+export const TRASH_RETENTION_DAYS = 7;
+const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+export async function moveJournalEntryToTrash(entryId: string): Promise<void> {
+  const entries = await getJournalEntries();
+  const deletedAt = Date.now();
+  const next = entries.map((item) =>
+    item.id === entryId ? { ...item, deletedAt } : item,
+  );
+  await chrome.storage.local.set({ [STORAGE_KEYS.journalEntries]: next });
+}
+
+export async function restoreJournalEntry(entryId: string): Promise<void> {
+  const entries = await getJournalEntries();
+  const next = entries.map((item) => {
+    if (item.id !== entryId) return item;
+    const { deletedAt: _removed, ...rest } = item;
+    return rest;
+  });
+  await chrome.storage.local.set({ [STORAGE_KEYS.journalEntries]: next });
+}
+
+export async function permanentlyDeleteJournalEntry(entry: JournalEntry): Promise<void> {
   if (entry.audioId) {
     try {
       await deleteAudioBlob(entry.audioId);
@@ -156,6 +248,36 @@ export async function deleteJournalEntry(entry: JournalEntry): Promise<void> {
   const entries = await getJournalEntries();
   const next = entries.filter((item) => item.id !== entry.id);
   await chrome.storage.local.set({ [STORAGE_KEYS.journalEntries]: next });
+}
+
+export async function purgeExpiredTrashEntries(): Promise<JournalEntry[]> {
+  const entries = await getJournalEntries();
+  const now = Date.now();
+  const expired: JournalEntry[] = [];
+  const surviving: JournalEntry[] = [];
+
+  for (const entry of entries) {
+    if (entry.deletedAt !== undefined && now - entry.deletedAt >= TRASH_RETENTION_MS) {
+      expired.push(entry);
+    } else {
+      surviving.push(entry);
+    }
+  }
+
+  if (expired.length === 0) return entries;
+
+  for (const entry of expired) {
+    if (entry.audioId) {
+      try {
+        await deleteAudioBlob(entry.audioId);
+      } catch {
+        // Se o áudio já tiver sido removido, seguimos limpando o metadado.
+      }
+    }
+  }
+
+  await chrome.storage.local.set({ [STORAGE_KEYS.journalEntries]: surviving });
+  return surviving;
 }
 
 export async function exportAllData(): Promise<string> {
@@ -170,12 +292,12 @@ export async function exportAllData(): Promise<string> {
     {
       app: 'Morary — Bem-Estar Emocional',
       exportedAt: new Date().toISOString(),
-      version: '0.2.0',
+      version: chrome.runtime.getManifest().version,
       note: 'Áudios gravados ficam guardados separadamente no IndexedDB deste navegador por privacidade e tamanho.',
       settings,
       state,
-      moodEntries,
-      journalEntries,
+      moodEntries: moodEntries.filter((entry) => !entry.deletedAt),
+      journalEntries: journalEntries.filter((entry) => !entry.deletedAt),
     },
     null,
     2,

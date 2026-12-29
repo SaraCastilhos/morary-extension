@@ -8,6 +8,8 @@ Este repositório é o **código da extensão real** — separado da landing pag
 
 ## O que a extensão entrega (Fases 1 e 2)
 
+- **Companheiro ilustrado em 4 estados (`public/companion/` + `public/icon/`)**
+  - Variações ilustradas dedicadas para **Por aqui**, **Convite**, **Mais leve** e **Quietinho**, sincronizadas automaticamente no avatar das telas, no ícone da barra do navegador e nas notificações
 - **Modo Escuro acolhedor (`src/lib/theme.ts` + `src/styles/tokens.css`)**
   - Três opções em Ajustes (**Automático**, **Claro** e **Escuro**) + alternância rápida no topo
   - Paleta verde-musgo noturna (sem preto puro agressivo) sincronizada em todas as telas
@@ -17,8 +19,8 @@ Este repositório é o **código da extensão real** — separado da landing pag
   - Janela de **Não Perturbe** (inclusive atravessando a meia-noite)
   - Avisos nativos gentis + badge discreto no ícone + atalho global **`Alt+Shift+M`**
 - **Sons relaxantes contínuos (`src/entrypoints/offscreen/`)**
-  - Motor de áudio via **Web Audio API** dentro de um `chrome.offscreen` document (100% offline, 0 KB de arquivos MP3)
-  - 4 paisagens: *Chuva calma*, *Ruído marrom*, *Vento nas folhas* e *Fundo noturno*
+  - Motor de áudio híbrido via **Web Audio API** dentro de um `chrome.offscreen` document (100% offline: gravações reais `.ogg` em Domínio Público + síntese local, créditos em `public/sounds/CREDITS.txt`)
+  - 4 paisagens: *Chuva calma*, *Ruído marrom*, *Brisa na natureza* e *Fundo noturno*
   - Volume suave, timer com fade-out via `chrome.alarms` e reprodução contínua mesmo com o painel fechado
 - **Pausa guiada (`src/features/breathing/`)**
   - **Respiração Acalmar (4-4-6)** e **Equilibrar / Quadrada (4-4-4-4)** com explicação clara e etapas destacadas ao vivo
@@ -53,5 +55,5 @@ Para carregar no Chrome / Edge / Brave:
 ## Próximos passos (Fase 3 — Lançamento)
 
 - Página de Política de Privacidade na landing page do Morary
-- Variações dedicadas do ícone para os 4 estados do companheiro
-- Screenshots, banner e publicação na **Chrome Web Store**, **Edge Add-ons** e **Firefox AMO**
+- Screenshots, banner e publicação v1.0 na **Chrome Web Store** e **Microsoft Edge Add-ons** (Chromium MV3)
+- Suporte ao **Firefox AMO** como etapa posterior (adaptação para `sidebar_action` e áudio sem `offscreen`)

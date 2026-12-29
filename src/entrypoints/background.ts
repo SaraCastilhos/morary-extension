@@ -51,6 +51,33 @@ function isInDndWindow(now: Date, startStr: string, endStr: string): boolean {
   return current >= start || current < end;
 }
 
+const ACTION_ICONS: Record<CompanionState, Record<number, string>> = {
+  neutral: {
+    16: 'icon/16.png',
+    32: 'icon/32.png',
+    48: 'icon/48.png',
+    128: 'icon/128.png',
+  },
+  invite: {
+    16: 'icon/invite/16.png',
+    32: 'icon/invite/32.png',
+    48: 'icon/invite/48.png',
+    128: 'icon/invite/128.png',
+  },
+  relaxed: {
+    16: 'icon/relaxed/16.png',
+    32: 'icon/relaxed/32.png',
+    48: 'icon/relaxed/48.png',
+    128: 'icon/relaxed/128.png',
+  },
+  silent: {
+    16: 'icon/silent/16.png',
+    32: 'icon/silent/32.png',
+    48: 'icon/silent/48.png',
+    128: 'icon/silent/128.png',
+  },
+};
+
 async function updateActionBadge(state: CompanionState): Promise<void> {
   const titles: Record<CompanionState, string> = {
     neutral: 'Morary — Por aqui, no seu ritmo',
@@ -58,6 +85,12 @@ async function updateActionBadge(state: CompanionState): Promise<void> {
     relaxed: 'Morary — Que bom tirar esse tempo',
     silent: 'Morary — Quietinho, sem avisos',
   };
+
+  try {
+    await chrome.action.setIcon({ path: ACTION_ICONS[state] });
+  } catch {
+    // Mantém o ícone atual se o contexto estiver recarregando.
+  }
 
   await chrome.action.setTitle({ title: titles[state] });
 
@@ -133,7 +166,7 @@ async function triggerGentleInvite(reason: 'interval' | 'critical' | 'test'): Pr
   const message = pickRandom(INVITE_MESSAGES[reason]);
   await chrome.notifications.create(NOTIFICATION_ID, {
     type: 'basic',
-    iconUrl: chrome.runtime.getURL('icon/128.png'),
+    iconUrl: chrome.runtime.getURL('icon/invite/128.png'),
     title: 'Morary · Um momento para você',
     message,
     priority: 0,
@@ -279,11 +312,14 @@ async function handleSoundVolume(volume: number): Promise<void> {
 
 export default defineBackground(() => {
   chrome.runtime.onInstalled.addListener(() => {
+    void chrome.alarms.clear(ALARM_SOUND_TIMER);
+    void saveSoundState({ isPlaying: false, timerEndsAt: null });
     void rescheduleAlarms();
   });
 
   chrome.runtime.onStartup.addListener(() => {
     // Ao reabrir o navegador, nenhum áudio está tocando ainda.
+    void chrome.alarms.clear(ALARM_SOUND_TIMER);
     void saveSoundState({ isPlaying: false, timerEndsAt: null });
     void rescheduleAlarms();
   });

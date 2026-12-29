@@ -30,6 +30,10 @@ export interface JournalEntry {
   /** ID do Blob salvo no IndexedDB (áudios não vão para o chrome.storage). */
   audioId?: string;
   audioDurationSec?: number;
+  /** Timestamp em ms quando foi movido para a lixeira (recuperável por 7 dias). */
+  deletedAt?: number;
+  /** Timestamp em ms da última edição do texto. */
+  updatedAt?: number;
 }
 
 export interface MoodEntry {
@@ -41,6 +45,10 @@ export interface MoodEntry {
   /** Intensidade emocional de 1 (leve) a 5 (intenso). */
   intensity: number;
   note?: string;
+  /** Timestamp em ms quando foi movido para a lixeira (recuperável por 7 dias). */
+  deletedAt?: number;
+  /** Timestamp em ms da última edição da nota. */
+  updatedAt?: number;
 }
 
 export type BreathingPattern = '4-4-6' | '4-4-4-4';

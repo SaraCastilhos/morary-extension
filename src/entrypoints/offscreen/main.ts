@@ -210,75 +210,110 @@ async function buildPresetGraph(
     src.start();
     stoppers.push(() => src.stop());
   } else if (preset === 'breeze') {
-    // Camada 1: gravação real dos passarinhos limpa (corta ruído grave/rumble e chiado agudo)
+    // Duas camadas defasadas da gravação real (`breeze.ogg`) para que o canto dos
+    // passarinhos fique mais frequente (~a cada 14s em vez de ~30s) e com largura estéreo.
     const buffer = await loadRealSoundBuffer(ctx, 'sounds/breeze.ogg', 0.22);
     if (token !== playbackToken || ctx.state === 'closed') return null;
 
-    const birdSrc = track(ctx.createBufferSource());
-    birdSrc.buffer = buffer;
-    birdSrc.loop = true;
-
-    // Remove o ronco/ruído grave de microfone da gravação
-    const birdHp = track(ctx.createBiquadFilter());
-    birdHp.type = 'highpass';
-    birdHp.frequency.value = 320;
-    birdHp.Q.value = 0.6;
-
-    // Realça suavemente a região onde o canto dos passarinhos fica mais claro e gostoso
+    // Barramento compartilhado para modelar o timbre dos passarinhos com conforto
     const birdPresence = track(ctx.createBiquadFilter());
     birdPresence.type = 'peaking';
     birdPresence.frequency.value = 3200;
     birdPresence.Q.value = 0.85;
-    birdPresence.gain.value = 3.5;
+    birdPresence.gain.value = 4.0;
 
-    // Atenua chiado bem agudo acima de 6.5 kHz
     const birdLp = track(ctx.createBiquadFilter());
     birdLp.type = 'lowpass';
-    birdLp.frequency.value = 6500;
+    birdLp.frequency.value = 6800;
     birdLp.Q.value = 0.5;
 
-    const birdGain = track(ctx.createGain());
-    birdGain.gain.value = 1.25;
+    const birdMasterGain = track(ctx.createGain());
+    birdMasterGain.gain.value = 1.12;
 
-    birdSrc.connect(birdHp);
-    birdHp.connect(birdPresence);
     birdPresence.connect(birdLp);
-    birdLp.connect(birdGain);
-    birdGain.connect(destination);
+    birdLp.connect(birdMasterGain);
+    birdMasterGain.connect(destination);
 
-    // Camada 2: vento suave e aconchegante passando devagar por baixo dos pássaros
+    // Camada A: gravação principal à esquerda, cortando o ronco grave do microfone
+    const birdSrcA = track(ctx.createBufferSource());
+    birdSrcA.buffer = buffer;
+    birdSrcA.loop = true;
+    birdSrcA.loopStart = 0;
+    birdSrcA.loopEnd = buffer.duration;
+
+    const birdHpA = track(ctx.createBiquadFilter());
+    birdHpA.type = 'highpass';
+    birdHpA.frequency.value = 520;
+    birdHpA.Q.value = 0.6;
+
+    const birdGainA = track(ctx.createGain());
+    birdGainA.gain.value = 1.15;
+
+    const birdPanA = track(ctx.createStereoPanner());
+    birdPanA.pan.value = -0.22;
+
+    birdSrcA.connect(birdHpA);
+    birdHpA.connect(birdGainA);
+    birdGainA.connect(birdPanA);
+    birdPanA.connect(birdPresence);
+
+    // Camada B: mesma gravação defasada em ~54% do loop, à direita e bem filtrada
+    // para trazer os passarinhos sem dobrar o ruído grave/médio do ambiente
+    const birdSrcB = track(ctx.createBufferSource());
+    birdSrcB.buffer = buffer;
+    birdSrcB.loop = true;
+    birdSrcB.loopStart = 0;
+    birdSrcB.loopEnd = buffer.duration;
+
+    const birdHpB = track(ctx.createBiquadFilter());
+    birdHpB.type = 'highpass';
+    birdHpB.frequency.value = 1150;
+    birdHpB.Q.value = 0.7;
+
+    const birdGainB = track(ctx.createGain());
+    birdGainB.gain.value = 1.05;
+
+    const birdPanB = track(ctx.createStereoPanner());
+    birdPanB.pan.value = 0.26;
+
+    birdSrcB.connect(birdHpB);
+    birdHpB.connect(birdGainB);
+    birdGainB.connect(birdPanB);
+    birdPanB.connect(birdPresence);
+
+    // Camada de vento bem mais suave e delicada (~9 dB abaixo da versão anterior)
     const windSrc = track(ctx.createBufferSource());
-    windSrc.buffer = createSeamlessBrownBuffer(ctx, 12, 0.22);
+    windSrc.buffer = createSeamlessBrownBuffer(ctx, 12, 0.12);
     windSrc.loop = true;
 
     const windHp = track(ctx.createBiquadFilter());
     windHp.type = 'highpass';
-    windHp.frequency.value = 85;
+    windHp.frequency.value = 110;
 
     const windBp = track(ctx.createBiquadFilter());
     windBp.type = 'bandpass';
-    windBp.frequency.value = 280;
-    windBp.Q.value = 0.65;
+    windBp.frequency.value = 230;
+    windBp.Q.value = 0.55;
 
     const windLp = track(ctx.createBiquadFilter());
     windLp.type = 'lowpass';
-    windLp.frequency.value = 520;
+    windLp.frequency.value = 390;
 
-    // Rajadas bem lentas e orgânicas no filtro e no volume
+    // Oscilação bem leve (entre 0.06 e 0.14) para não abafar os passarinhos
     const windGain = track(ctx.createGain());
-    windGain.gain.value = 0.28;
+    windGain.gain.value = 0.1;
 
     const lfoVol = track(ctx.createOscillator());
     const lfoVolDepth = track(ctx.createGain());
-    lfoVol.frequency.value = 0.055;
-    lfoVolDepth.gain.value = 0.14;
+    lfoVol.frequency.value = 0.042;
+    lfoVolDepth.gain.value = 0.04;
     lfoVol.connect(lfoVolDepth);
     lfoVolDepth.connect(windGain.gain);
 
     const lfoFreq = track(ctx.createOscillator());
     const lfoFreqDepth = track(ctx.createGain());
-    lfoFreq.frequency.value = 0.037;
-    lfoFreqDepth.gain.value = 95;
+    lfoFreq.frequency.value = 0.03;
+    lfoFreqDepth.gain.value = 50;
     lfoFreq.connect(lfoFreqDepth);
     lfoFreqDepth.connect(windBp.frequency);
 
@@ -288,12 +323,15 @@ async function buildPresetGraph(
     windLp.connect(windGain);
     windGain.connect(destination);
 
-    birdSrc.start();
+    const offsetB = buffer.duration > 2 ? buffer.duration * 0.54 : 0;
+    birdSrcA.start(0, 0);
+    birdSrcB.start(0, offsetB);
     windSrc.start();
     lfoVol.start();
     lfoFreq.start();
     stoppers.push(() => {
-      birdSrc.stop();
+      birdSrcA.stop();
+      birdSrcB.stop();
       windSrc.stop();
       lfoVol.stop();
       lfoFreq.stop();

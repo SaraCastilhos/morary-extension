@@ -15,6 +15,7 @@ import {
   getSettings,
   saveSettings,
   sendRuntimeMessage,
+  STORAGE_KEYS,
 } from '@/lib/storage';
 import { useTheme } from '@/lib/theme';
 import { DEFAULT_SETTINGS, type MorarySettings, type ThemeMode } from '@/lib/types';
@@ -40,6 +41,23 @@ export function SettingsView() {
 
   useEffect(() => {
     void getSettings().then(setSettings);
+
+    const handleStorageChange = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      areaName: string,
+    ) => {
+      if (areaName !== 'local') return;
+      const settingsChange = changes[STORAGE_KEYS.settings];
+      if (settingsChange?.newValue) {
+        setSettings({
+          ...DEFAULT_SETTINGS,
+          ...(settingsChange.newValue as Partial<MorarySettings>),
+        });
+      }
+    };
+
+    chrome.storage.onChanged.addListener(handleStorageChange);
+    return () => chrome.storage.onChanged.removeListener(handleStorageChange);
   }, []);
 
   const flashStatus = (msg: string) => {
@@ -48,7 +66,9 @@ export function SettingsView() {
   };
 
   const updateSettings = async (patch: Partial<MorarySettings>) => {
-    const next = { ...settings, ...patch };
+    setSettings((prev) => ({ ...prev, ...patch }));
+    const latest = await getSettings();
+    const next = { ...latest, ...patch };
     setSettings(next);
     await saveSettings(next);
     await sendRuntimeMessage({ type: 'RESCHEDULE_ALARMS' });
@@ -86,6 +106,7 @@ export function SettingsView() {
     await clearAllData();
     setSettings(DEFAULT_SETTINGS);
     setConfirmClear(false);
+    await sendRuntimeMessage({ type: 'SOUND_STOP' });
     await sendRuntimeMessage({ type: 'RESCHEDULE_ALARMS' });
     flashStatus('Pronto, tudo foi apagado deste navegador.');
   };

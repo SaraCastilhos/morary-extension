@@ -21,6 +21,20 @@ const GLOW_STYLES: Record<CompanionState, string> = {
   silent: 'var(--glow-silent)',
 };
 
+const AVATAR_SRC: Record<CompanionState, string> = {
+  neutral: '/companion/morary.png',
+  invite: '/companion/invite.png',
+  relaxed: '/companion/relaxed.png',
+  silent: '/companion/silent.png',
+};
+
+const AVATAR_ALT: Record<CompanionState, string> = {
+  neutral: 'Companheiro Morary — Por aqui',
+  invite: 'Companheiro Morary — Convite para pausa',
+  relaxed: 'Companheiro Morary — Mais leve',
+  silent: 'Companheiro Morary — Quietinho',
+};
+
 /**
  * Representação visual do companheiro Morary nos 4 estados simbólicos:
  * - Neutro: respiração suave
@@ -49,7 +63,7 @@ export function CompanionAvatar({
   return (
     <div
       className={`relative inline-flex items-center justify-center rounded-full ${SIZE_CLASSES[size]} ${glowClass}`}
-      aria-label={`Companheiro Morary no estado ${state}`}
+      aria-label={AVATAR_ALT[state]}
     >
       <div
         className="absolute inset-0 rounded-full blur-xl transition-colors duration-700"
@@ -57,8 +71,8 @@ export function CompanionAvatar({
         aria-hidden="true"
       />
       <img
-        src="/companion/morary.png"
-        alt="Companheiro Morary"
+        src={AVATAR_SRC[state]}
+        alt={AVATAR_ALT[state]}
         className={`relative z-10 h-full w-full select-none object-contain ${animationClass}`}
         style={
           isManualBreath

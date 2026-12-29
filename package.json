@@ -1,16 +1,13 @@
 {
   "name": "morary-extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Morary — Companheiro digital de bem-estar emocional (Extensão de navegador Manifest V3)",
   "scripts": {
     "dev": "wxt",
-    "dev:firefox": "wxt -b firefox",
     "build": "wxt build",
-    "build:firefox": "wxt build -b firefox",
     "zip": "wxt zip",
-    "zip:firefox": "wxt zip -b firefox",
     "compile": "wxt prepare && tsc --noEmit",
     "postinstall": "wxt prepare"
   },

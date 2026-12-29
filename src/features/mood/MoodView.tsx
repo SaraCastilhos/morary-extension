@@ -1,12 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Pencil,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   addMoodEntry,
   buildGentleInsight,
   buildWeeklyChart,
-  getMoodEntries,
+  moveMoodEntryToTrash,
+  permanentlyDeleteMoodEntry,
+  purgeExpiredMoodTrashEntries,
+  restoreMoodEntry,
   sendRuntimeMessage,
   STORAGE_KEYS,
+  TRASH_RETENTION_DAYS,
+  updateMoodEntryNote,
 } from '@/lib/storage';
 import { MOOD_OPTIONS, type MoodEntry, type MoodLevel } from '@/lib/types';
 
@@ -31,6 +45,13 @@ function formatRelativeTime(timestamp: number): string {
   return `${dateStr}, ${timeStr}`;
 }
 
+function formatRemainingDays(deletedAt: number): string {
+  const expiresAt = deletedAt + TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+  const remainingMs = expiresAt - Date.now();
+  const days = Math.max(1, Math.ceil(remainingMs / (24 * 60 * 60 * 1000)));
+  return days === 1 ? 'Expira em 1 dia' : `Expira em ${days} dias`;
+}
+
 export function MoodView() {
   const [entries, setEntries] = useState<MoodEntry[]>([]);
   const [selectedLevel, setSelectedLevel] = useState<MoodLevel | null>(null);
@@ -38,8 +59,18 @@ export function MoodView() {
   const [note, setNote] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
 
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingNote, setEditingNote] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<{
+    entry: MoodEntry;
+    mode: 'trash' | 'permanent';
+  } | null>(null);
+  const [lastTrashedId, setLastTrashedId] = useState<string | null>(null);
+  const [showTrash, setShowTrash] = useState(false);
+  const undoTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
-    void getMoodEntries().then(setEntries);
+    void purgeExpiredMoodTrashEntries().then(setEntries);
 
     const handleChange = (
       changes: { [key: string]: chrome.storage.StorageChange },
@@ -53,12 +84,84 @@ export function MoodView() {
     };
 
     chrome.storage.onChanged.addListener(handleChange);
-    return () => chrome.storage.onChanged.removeListener(handleChange);
+    return () => {
+      chrome.storage.onChanged.removeListener(handleChange);
+      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
+    };
   }, []);
 
-  const weeklyBars = useMemo(() => buildWeeklyChart(entries), [entries]);
-  const insight = useMemo(() => buildGentleInsight(entries), [entries]);
-  const recentEntries = useMemo(() => entries.slice(0, 6), [entries]);
+  const activeEntries = useMemo(
+    () => entries.filter((entry) => !entry.deletedAt),
+    [entries],
+  );
+  const trashedEntries = useMemo(
+    () =>
+      entries
+        .filter((entry) => entry.deletedAt !== undefined)
+        .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0)),
+    [entries],
+  );
+  const weeklyBars = useMemo(() => buildWeeklyChart(activeEntries), [activeEntries]);
+  const insight = useMemo(() => buildGentleInsight(activeEntries), [activeEntries]);
+  const recentEntries = useMemo(() => activeEntries.slice(0, 6), [activeEntries]);
+
+  const startEditing = (entry: MoodEntry) => {
+    setEditingId(entry.id);
+    setEditingNote(entry.note ?? '');
+  };
+
+  const cancelEditing = () => {
+    setEditingId(null);
+    setEditingNote('');
+  };
+
+  const handleSaveEdit = async (entryId: string) => {
+    await updateMoodEntryNote(entryId, editingNote);
+    cancelEditing();
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return;
+    const { entry, mode } = pendingDelete;
+    setPendingDelete(null);
+
+    if (editingId === entry.id) {
+      cancelEditing();
+    }
+
+    if (mode === 'trash') {
+      await moveMoodEntryToTrash(entry.id);
+      setLastTrashedId(entry.id);
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+      undoTimerRef.current = window.setTimeout(() => {
+        setLastTrashedId(null);
+        undoTimerRef.current = null;
+      }, 8000);
+      return;
+    }
+
+    await permanentlyDeleteMoodEntry(entry.id);
+    if (lastTrashedId === entry.id) {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
+      setLastTrashedId(null);
+    }
+  };
+
+  const handleRestore = async (entryId: string) => {
+    await restoreMoodEntry(entryId);
+    if (lastTrashedId === entryId) {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
+      setLastTrashedId(null);
+    }
+  };
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -186,7 +289,7 @@ export function MoodView() {
             Últimos 7 dias
           </h2>
           <span className="text-[11px] text-[var(--muted-foreground)]">
-            {entries.length} {entries.length === 1 ? 'registro' : 'registros'}
+            {activeEntries.length} {activeEntries.length === 1 ? 'registro' : 'registros'}
           </span>
         </div>
 
@@ -239,6 +342,31 @@ export function MoodView() {
         </div>
       </section>
 
+      {/* Aviso rápido com opção de desfazer */}
+      {lastTrashedId && (
+        <div
+          className="flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 animate-fade-up"
+          style={{ backgroundColor: 'var(--tint-peach)' }}
+        >
+          <span className="text-[11px] text-[var(--foreground)]">
+            Registro movido para a lixeira.
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleRestore(lastTrashedId)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-[var(--background)]"
+            style={{
+              backgroundColor: 'var(--card)',
+              borderColor: 'var(--primary)',
+              color: 'var(--primary)',
+            }}
+          >
+            <RotateCcw className="h-3 w-3" />
+            <span>Desfazer</span>
+          </button>
+        </div>
+      )}
+
       {/* Histórico recente */}
       {recentEntries.length > 0 && (
         <section className="flex flex-col gap-2">
@@ -247,6 +375,7 @@ export function MoodView() {
           </h3>
           {recentEntries.map((entry) => {
             const option = MOOD_OPTIONS.find((o) => o.level === entry.level);
+            const isEditing = editingId === entry.id;
             return (
               <div
                 key={entry.id}
@@ -255,24 +384,227 @@ export function MoodView() {
               >
                 <span className="text-xl leading-none">{option?.emoji ?? '😐'}</span>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-[var(--foreground)]">
-                      {option?.label} · {entry.intensity}/5
-                    </span>
-                    <span className="shrink-0 text-[10px] text-[var(--muted-foreground)]">
-                      {formatRelativeTime(entry.timestamp)}
-                    </span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="block text-xs font-medium text-[var(--foreground)]">
+                        {option?.label} · {entry.intensity}/5
+                      </span>
+                      <span className="text-[10px] text-[var(--muted-foreground)]">
+                        {formatRelativeTime(entry.timestamp)}
+                        {entry.updatedAt ? ' · editado' : ''}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {!isEditing && (
+                        <button
+                          type="button"
+                          onClick={() => startEditing(entry)}
+                          title={entry.note ? 'Editar nota' : 'Adicionar nota'}
+                          aria-label="Editar nota do registro"
+                          className="rounded-full p-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPendingDelete({ entry, mode: 'trash' })}
+                        title="Mover para a lixeira"
+                        aria-label="Mover registro para a lixeira"
+                        className="rounded-full p-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  {entry.note && (
-                    <p className="mt-1 break-words text-xs text-[var(--muted-foreground)]">
-                      {entry.note}
-                    </p>
+                  {isEditing ? (
+                    <div className="mt-2 flex flex-col gap-2">
+                      <textarea
+                        value={editingNote}
+                        onChange={(e) => setEditingNote(e.target.value)}
+                        rows={2}
+                        maxLength={240}
+                        autoFocus
+                        aria-label="Editar nota do humor"
+                        placeholder="Escreva ou edite sua nota (opcional)"
+                        className="w-full resize-none rounded-xl border px-3 py-2 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]"
+                        style={{ backgroundColor: 'var(--background)' }}
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={cancelEditing}
+                          className="rounded-full border px-3 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                          style={{ backgroundColor: 'var(--background)' }}
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveEdit(entry.id)}
+                          className="rounded-full px-3 py-1 text-[11px] font-medium transition-opacity hover:opacity-90"
+                          style={{
+                            backgroundColor: 'var(--primary)',
+                            color: 'var(--primary-foreground)',
+                          }}
+                        >
+                          Salvar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    entry.note && (
+                      <p className="mt-1 break-words text-xs text-[var(--muted-foreground)]">
+                        {entry.note}
+                      </p>
+                    )
                   )}
                 </div>
               </div>
             );
           })}
         </section>
+      )}
+
+      {/* Lixeira recolhível (recuperação por até 7 dias) */}
+      {trashedEntries.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => setShowTrash((prev) => !prev)}
+            aria-expanded={showTrash}
+            className="flex w-full items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+            style={{ backgroundColor: 'var(--card)' }}
+          >
+            <span className="inline-flex items-center gap-2">
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Lixeira ({trashedEntries.length})</span>
+            </span>
+            {showTrash ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
+          </button>
+
+          {showTrash && (
+            <div className="flex flex-col gap-2 animate-fade-up">
+              <p className="px-1 text-[11px] leading-relaxed text-[var(--muted-foreground)]">
+                Ficam aqui por até {TRASH_RETENTION_DAYS} dias caso você mude de
+                ideia. Depois disso, são apagados de vez.
+              </p>
+
+              {trashedEntries.map((entry) => {
+                const option = MOOD_OPTIONS.find((o) => o.level === entry.level);
+                return (
+                  <div
+                    key={entry.id}
+                    className="flex flex-col gap-2.5 rounded-xl border px-3 py-2.5 opacity-85"
+                    style={{ backgroundColor: 'var(--card)' }}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className="text-xl leading-none">
+                        {option?.emoji ?? '😐'}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-[var(--foreground)]">
+                            {option?.label} · {entry.intensity}/5
+                          </span>
+                          <span className="text-[10px] text-[var(--peach-deep)]">
+                            {entry.deletedAt !== undefined
+                              ? formatRemainingDays(entry.deletedAt)
+                              : ''}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-[var(--muted-foreground)]">
+                          {formatRelativeTime(entry.timestamp)}
+                        </span>
+                        {entry.note && (
+                          <p className="mt-1 break-words text-xs text-[var(--muted-foreground)]">
+                            {entry.note}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleRestore(entry.id)}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border py-1.5 text-[11px] font-medium transition-opacity hover:opacity-85"
+                        style={{
+                          backgroundColor: 'var(--tint-sage)',
+                          borderColor: 'var(--primary)',
+                          color: 'var(--primary)',
+                        }}
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>Restaurar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingDelete({ entry, mode: 'permanent' })}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border py-1.5 text-[11px] font-medium transition-colors hover:bg-[var(--danger-bg)]"
+                        style={{
+                          backgroundColor: 'var(--background)',
+                          borderColor: 'var(--border)',
+                          color: 'var(--danger-text)',
+                        }}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>Apagar de vez</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Modal de confirmação antes de apagar */}
+      {pendingDelete && (
+        <ConfirmDialog
+          title={
+            pendingDelete.mode === 'trash'
+              ? 'Apagar este registro?'
+              : 'Apagar de vez?'
+          }
+          description={
+            pendingDelete.mode === 'trash'
+              ? `Tem certeza que deseja apagar este registro? Ele vai para a lixeira e você ainda pode recuperar por até ${TRASH_RETENTION_DAYS} dias.`
+              : 'Tem certeza que deseja apagar este registro de vez? Depois disso não dá mais para recuperar.'
+          }
+          confirmLabel={
+            pendingDelete.mode === 'trash' ? 'Sim, apagar' : 'Apagar de vez'
+          }
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => void handleConfirmDelete()}
+        >
+          {(() => {
+            const option = MOOD_OPTIONS.find(
+              (o) => o.level === pendingDelete.entry.level,
+            );
+            return (
+              <>
+                <div className="font-medium text-[var(--foreground)]">
+                  {option?.emoji ?? '😐'} {option?.label} ·{' '}
+                  {pendingDelete.entry.intensity}/5
+                </div>
+                <div className="mt-0.5 text-[10px] text-[var(--muted-foreground)]">
+                  {formatRelativeTime(pendingDelete.entry.timestamp)}
+                </div>
+                {pendingDelete.entry.note && (
+                  <p className="mt-1 break-words text-[var(--muted-foreground)]">
+                    {pendingDelete.entry.note}
+                  </p>
+                )}
+              </>
+            );
+          })()}
+        </ConfirmDialog>
       )}
     </div>
   );
